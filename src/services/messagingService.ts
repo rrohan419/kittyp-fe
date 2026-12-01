@@ -70,6 +70,7 @@ export interface MessagingMessage {
   automationId?: string;
   sourceType?: string;
   sourceUuid?: string;
+  failureCode?: string;
 }
 
 export interface MessagingRecipient {
@@ -169,6 +170,7 @@ interface BackendMessage {
   automationId?: string;
   sourceType?: string;
   sourceUuid?: string;
+  failureCode?: string;
 }
 
 function messageFromApi(message: BackendMessage): MessagingMessage {
@@ -193,6 +195,7 @@ function messageFromApi(message: BackendMessage): MessagingMessage {
     automationId: message.automationId,
     sourceType: message.sourceType,
     sourceUuid: message.sourceUuid,
+    failureCode: message.failureCode,
   };
 }
 

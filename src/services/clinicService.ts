@@ -18,6 +18,8 @@ export interface ClinicModel {
   organizationUuid?: string | null;
   /** Explicit workflow classification, independent of doctor/staff affiliations. */
   practiceModel?: 'PERSONAL_PRACTICE' | 'ORGANIZATION' | null;
+  /** Messaging dashboard entitlement for this practice model. */
+  messagingAvailable?: boolean;
   /** Facility type: CLINIC | HOSPITAL | MOBILE_UNIT | HOME_VISIT | SATELLITE | INDEPENDENT */
   practiceType?: string | null;
   kittypPracticeId?: string | null;
@@ -160,6 +162,9 @@ export interface ClinicOwnerModel {
   email?: string;
   phone?: string;
   alternatePhone?: string;
+  phoneCountryCode?: string;
+  whatsappCountryCode?: string;
+  whatsappNumber?: string;
   address?: string;
   notes?: string;
   linked: boolean;
@@ -1097,6 +1102,8 @@ export async function createClinicOwner(
     lastName?: string;
     email: string;
     phone: string;
+    whatsappCountryCode?: string;
+    whatsappNumber?: string;
     alternatePhone?: string;
     address?: string;
     notes?: string;
@@ -1127,6 +1134,8 @@ export async function updateClinicOwner(
     lastName?: string;
     email: string;
     phone?: string;
+    whatsappCountryCode?: string;
+    whatsappNumber?: string;
     alternatePhone?: string;
     address?: string;
     notes?: string;

@@ -29,6 +29,7 @@ import { digitsOnlyPhone, EMAIL_REGEX, normalizeLocalPhone, PHONE_REGEX } from '
 import { setAuthItem } from '@/utils/authStorage';
 import { CooldownTimer } from '@/components/ui/cooldown-timer';
 import { openMsg91OtpWidget } from '@/services/msg91Widget';
+import { hasRole, ROLES } from '@/utils/roles';
 
 const OTP_RESEND_COOLDOWN_SECONDS = 30;
 
@@ -89,6 +90,7 @@ const EditProfileForm = ({
 }) => {
   const dispatch = useAppDispatch();
   const user = useAppSelector((state) => state.authReducer.user);
+  const isPetParent = hasRole(user?.roles, ROLES.USER);
   const navigate = useNavigate();
   const [editing, setEditing] = useState(initiallyEditing);
   const [saving, setSaving] = useState(false);
@@ -561,7 +563,7 @@ const EditProfileForm = ({
             </div>
           )}
 
-          <div className="space-y-2">
+          {isPetParent && <div className="space-y-2">
             <FormLabel className="flex items-center gap-2">
               Phone Number <span className="text-muted-foreground font-normal">(optional)</span>
               {(phoneVerified || (displayPhoneVerified && !phoneChanged)) && (
@@ -612,9 +614,9 @@ const EditProfileForm = ({
                 )}
               />
             </div>
-          </div>
+          </div>}
 
-          {phoneChanged && !phoneVerified && (
+          {isPetParent && phoneChanged && !phoneVerified && (
             <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
               <Button
                 type="button"
@@ -633,7 +635,7 @@ const EditProfileForm = ({
             </div>
           )}
 
-          <div className="space-y-2">
+          {isPetParent && <div className="space-y-2">
             <FormLabel className="flex items-center gap-2">
               WhatsApp Number <span className="text-muted-foreground font-normal">(optional)</span>
               {(whatsappVerified || (displayWhatsappVerified && !whatsappChanged)) && (
@@ -684,9 +686,9 @@ const EditProfileForm = ({
                 )}
               />
             </div>
-          </div>
+          </div>}
 
-          {whatsappChanged && !whatsappVerified && (
+          {isPetParent && whatsappChanged && !whatsappVerified && (
             <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
               <Button
                 type="button"

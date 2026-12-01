@@ -106,6 +106,7 @@ export function PortalShell({ config }: PortalShellProps) {
       item.path.includes('/appointments') ? { ...item, badge: appointmentBadge } : item
     );
   const visibleNav = config.navItems.filter((item) => {
+    if (isPersonalPractice && item.path.endsWith('/messaging')) return false;
     if (!isDoctorPortal) return true;
     if (!isPersonalPractice && item.path === '/doctor/availability') return false;
     if (!isPersonalPractice && item.path === '/doctor/whatsapp') return false;

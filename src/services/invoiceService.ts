@@ -56,7 +56,6 @@ export interface ConsultationInvoice {
   visitUuid?: string;
   petSnapshot?: string;
   createdAt?: string;
-  whatsappSentAt?: string;
 }
 
 /** Create response: invoice always saved; WhatsApp is best-effort. */

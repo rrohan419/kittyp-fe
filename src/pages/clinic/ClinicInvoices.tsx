@@ -431,13 +431,10 @@ export default function ClinicInvoices() {
 
   const onSendWhatsApp = async (uuid: string) => {
     if (!clinicUuid) return;
-    const invoice = page?.models.find((item) => item.uuid === uuid);
-    const resendConfirmed = invoice?.whatsappSentAt
-      ? window.confirm(
-          'This invoice was already sent on WhatsApp. Do you want to send it to the owner again?'
-        )
-      : false;
-    if (invoice?.whatsappSentAt && !resendConfirmed) return;
+    const resendConfirmed = window.confirm(
+      'Send this invoice on WhatsApp now? Click Cancel if it may already have been sent.'
+    );
+    if (!resendConfirmed) return;
     setBusyUuid(uuid);
     try {
       const sent = await sendClinicInvoiceWhatsApp(clinicUuid, uuid, resendConfirmed);
@@ -744,7 +741,7 @@ export default function ClinicInvoices() {
                         onClick={() => void onSendWhatsApp(inv.uuid)}
                       >
                         <Send className="h-3.5 w-3.5 mr-1" />
-                        {inv.whatsappSentAt ? 'Resend WhatsApp' : 'WhatsApp'}
+                        WhatsApp
                       </Button>
                     </>
                   ) : (

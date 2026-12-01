@@ -66,6 +66,9 @@ const CHANNEL_ICON = {
   SMS: MessageSquareText,
 };
 const UPCOMING = new Set(['DRAFT', 'SCHEDULED', 'QUEUED', 'PAUSED']);
+const isComposeDocumentTemplate = (template: MessagingTemplate) =>
+  Boolean(template.requiresDocument)
+    || (template.channel === 'WHATSAPP' && template.name.trim().toLowerCase() === 'invoice');
 
 const errorText = (error: unknown) => {
   if (isAxiosError<{ message?: unknown; detailedMessage?: unknown }>(error)) {
@@ -214,6 +217,11 @@ function MessageCard({
       <pre className="mt-3 whitespace-pre-wrap break-words rounded-md bg-muted/60 p-3 font-sans text-sm leading-6">
         {messageContent(message, channel)}
       </pre>
+      {message.failureCode && (
+        <p className="mt-2 text-xs text-destructive">
+          Delivery failed: {message.failureCode.toLowerCase().replace(/_/g, ' ')}
+        </p>
+      )}
       {canManage && (
         <div className="mt-3 flex flex-wrap gap-2">
           {status === 'SCHEDULED' && (
@@ -243,6 +251,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 
 function ComposeForm({
   scopeClinicUuid,
+  clinicName,
   templates,
   templatesUnavailable,
   rates,
@@ -253,6 +262,7 @@ function ComposeForm({
   busy,
 }: {
   scopeClinicUuid: string | null;
+  clinicName?: string;
   templates: MessagingTemplate[];
   templatesUnavailable: boolean;
   rates: Partial<Record<MessagingChannel, MessagingChannelRate>>;
@@ -277,6 +287,7 @@ function ComposeForm({
   const [ownerPets, setOwnerPets] = useState<ClinicOwnerModel['pets']>([]);
   const [ownersLoading, setOwnersLoading] = useState(false);
   const [ownerSearchError, setOwnerSearchError] = useState<string | null>(null);
+  const [showEmailPreview, setShowEmailPreview] = useState(false);
   const chosenTemplates = channels
     .filter((channel) => channel !== 'EMAIL')
     .map((channel) => templates.find((item) => item.channel === channel && item.id === templateIds[channel] && !item.requiresDocument))
@@ -442,6 +453,33 @@ function ComposeForm({
             <span className="font-medium">Email message</span>
             <textarea value={emailContent} onChange={(event) => setEmailContent(event.target.value)} rows={4} className="w-full rounded-md border bg-background px-3 py-2" placeholder="Write the email message…" />
           </label>
+          <button type="button" onClick={() => setShowEmailPreview((visible) => !visible)}
+            className="rounded-md border px-3 py-2 text-sm hover:bg-muted">
+            {showEmailPreview ? 'Hide email preview' : 'Preview branded email'}
+          </button>
+          {showEmailPreview && (
+            <div className="rounded-xl border border-violet-900/40 bg-[#08080b] p-4">
+              <div className="mx-auto max-w-md overflow-hidden rounded-2xl border border-zinc-800 bg-[#101014] text-center shadow-lg">
+                <div className="px-6 py-7">
+                  <img src="/android-chrome-192x192.png" alt="Kittyp" className="mx-auto h-14 w-14 rounded-xl" />
+                  <div className="mt-5 text-xs font-semibold uppercase tracking-widest text-violet-300">
+                    {clinicName || 'Your practice'}
+                  </div>
+                  <h3 className="mt-4 text-2xl font-bold text-zinc-50">{emailSubject || 'Email subject'}</h3>
+                  <p className="mt-4 text-left text-base text-slate-300">
+                    Hi {recipientName.trim() || 'recipient'},
+                  </p>
+                  <div className="mt-5 whitespace-pre-wrap break-words text-left text-sm leading-6 text-slate-400">
+                    {emailContent || 'Your message will appear here.'}
+                  </div>
+                </div>
+                <div className="border-t border-zinc-800 bg-[#09090c] px-6 py-5 text-sm text-white">
+                  {clinicName || 'Your practice'}
+                  <div className="mt-1 text-xs font-normal text-slate-500">Sent securely through Kittyp</div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
       {channels.filter((channel) => channel !== 'EMAIL').map((channel) => {
@@ -510,11 +548,15 @@ export default function MessagingPage() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const user = useAppSelector((state) => state.authReducer.user);
-  const { clinicUuid, isPersonalPractice, loading: clinicLoading, error: clinicError } = useActiveClinic();
+  const { clinic, clinicUuid, isPersonalPractice, loading: clinicLoading, error: clinicError } = useActiveClinic();
   const doctorMode = location.pathname.startsWith('/doctor/');
-  const scope = useMemo(() => doctorMode ? ({ kind: 'doctor' as const }) : clinicUuid ? ({ kind: 'clinic' as const, clinicUuid }) : null, [clinicUuid, doctorMode]);
+  const messagingAvailable = !isPersonalPractice && clinic?.messagingAvailable !== false;
+  const scope = useMemo(() => messagingAvailable && clinicUuid
+    ? ({ kind: 'clinic' as const, clinicUuid })
+    : null, [clinicUuid, messagingAvailable]);
   const scopeKey = scope?.kind === 'clinic' ? scope.clinicUuid : 'doctor';
   const canAdminister = doctorMode || hasRole(user?.roles, ROLES.CLINIC_ADMIN);
+  const canPurchaseCredits = hasRole(user?.roles, ROLES.CLINIC_ADMIN);
   const [tab, setTab] = useState<Tab>('overview');
   const [selectedChannel, setSelectedChannel] = useState<MessagingChannel | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
@@ -638,6 +680,8 @@ export default function MessagingPage() {
   });
 
   const messages = messagesQuery.data ?? [];
+  const composeTemplates = (overviewQuery.data?.approvedTemplates ?? [])
+    .filter((template) => !isComposeDocumentTemplate(template));
   const upcoming = messages.filter(isUpcoming).sort((a, b) => new Date(a.scheduledAt || 0).getTime() - new Date(b.scheduledAt || 0).getTime());
   const history = messages.filter((message) => !isUpcoming(message));
   const tabs: { id: Tab; label: string; icon: typeof Mail }[] = [
@@ -666,6 +710,15 @@ export default function MessagingPage() {
   const submitEdit = async (request: CreateMessagingRequest) => { await updateMutation.mutateAsync(request); };
   const editingMessage = editQuery.data;
   const dataLoading = clinicLoading || (Boolean(scope) && overviewQuery.isLoading && messagesQuery.isLoading);
+
+  if (!clinicLoading && isPersonalPractice) {
+    return (
+      <main className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
+        <h1 className="text-2xl font-semibold">Messaging</h1>
+        <Notice>Messaging is available for organization clinics. Your private practice email reminders and schedules continue to work normally.</Notice>
+      </main>
+    );
+  }
 
   if (!doctorMode && !clinicUuid) {
     return (
@@ -727,7 +780,8 @@ export default function MessagingPage() {
           {composeOpen && (
             <ComposeForm
               scopeClinicUuid={clinicUuid}
-              templates={overviewQuery.data?.approvedTemplates ?? []}
+              clinicName={clinic?.name}
+              templates={composeTemplates}
               templatesUnavailable={!overviewQuery.data}
               rates={overviewQuery.data?.channelRates ?? {}}
               canChooseOwner={!doctorMode && Boolean(clinicUuid)}
@@ -743,7 +797,8 @@ export default function MessagingPage() {
                   <ComposeForm
                     key={editingUuid}
                     scopeClinicUuid={clinicUuid}
-                    templates={overviewQuery.data?.approvedTemplates ?? []}
+                    clinicName={clinic?.name}
+                    templates={composeTemplates}
                     templatesUnavailable={!overviewQuery.data}
                     rates={overviewQuery.data?.channelRates ?? {}}
                     initial={editingMessage}
@@ -773,7 +828,7 @@ export default function MessagingPage() {
                     <ChannelDetails
                       channel={selectedChannel}
                       messages={messages.filter((message) => message.channels.includes(selectedChannel))}
-                      templates={(overviewQuery.data?.approvedTemplates ?? []).filter((template) => template.channel === selectedChannel)}
+                      templates={composeTemplates.filter((template) => template.channel === selectedChannel)}
                       templatesLoading={overviewQuery.isLoading}
                       templatesUnavailable={!overviewQuery.data}
                       credits={creditsQuery.data}
@@ -791,7 +846,7 @@ export default function MessagingPage() {
               ) : (
                 <>
                   <section aria-label="Messaging channels" className="grid gap-3 md:grid-cols-3">
-                    {CHANNELS.filter((channel) => channel !== 'EMAIL' || (canAdminister && (!doctorMode || isPersonalPractice))).map((channel) => {
+                    {CHANNELS.map((channel) => {
                       const Icon = CHANNEL_ICON[channel];
                       const description = channel === 'EMAIL'
                         ? '2,000 free credits each month, with account email activity.'
@@ -838,12 +893,11 @@ export default function MessagingPage() {
               <Panel title="Channel templates" description="SMS and WhatsApp templates are loaded from Kittyp&apos;s configured providers.">
                 {overviewQuery.isLoading ? <Empty>Loading templates…</Empty> :
                   !overviewQuery.data ? <Empty>Templates could not be loaded. Retry the Messaging overview.</Empty> :
-                  !overviewQuery.data.approvedTemplates.length ? <Empty>No approved templates were included in the overview.</Empty> : (
+                  !composeTemplates.length ? <Empty>No text-message templates are available for compose. Invoice documents are sent from Billing.</Empty> : (
                   <div className="grid gap-3 md:grid-cols-2">
-                    {overviewQuery.data.approvedTemplates.map((template) => <div key={template.id} className="rounded-lg border p-4">
+                    {composeTemplates.map((template) => <div key={template.id} className="rounded-lg border p-4">
                       <div className="flex items-center justify-between gap-2"><h3 className="font-medium">{template.purpose}</h3><span className="text-xs text-muted-foreground">{CHANNEL_LABEL[template.channel]}</span></div>
                       <p className="mt-1 text-sm text-muted-foreground">{template.name}</p>
-                      {template.requiresDocument && <p className="mt-2 text-xs text-muted-foreground">Document template · send with the invoice PDF from Billing.</p>}
                       <p className="mt-3 whitespace-pre-wrap text-sm">{template.body}</p>
                     </div>)}
                   </div>
@@ -884,7 +938,7 @@ export default function MessagingPage() {
               onRetry={() => void creditsQuery.refetch()}
               onPurchase={(bundleId) => purchaseMutation.mutate(bundleId)}
               purchasing={purchaseMutation.isPending}
-              canPurchase={canAdminister}
+              canPurchase={canPurchaseCredits}
             />
           )}
 

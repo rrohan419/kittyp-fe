@@ -29,5 +29,5 @@ dist-ssr
 ### Local secrets - never commit ###
 **/.env.devlocal
 **/.env.development
-**/.env
-**/.env.*
+
+!.env.example
