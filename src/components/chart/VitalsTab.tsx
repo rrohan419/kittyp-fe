@@ -4,6 +4,8 @@ import { Label } from '@/components/ui/label';
 import type { ChartVitalsSlice } from './chartTabs';
 import type { VitalHistoryItem } from './prescriptionsFromVisits';
 import { formatPetWeight } from '@/utils/formatPetWeight';
+import { TemperatureField } from './TemperatureField';
+import { formatTemperature } from './temperature';
 
 function formatVisitDate(value: string | null): string {
   if (!value) return '—';
@@ -19,10 +21,6 @@ export interface VitalsTabProps {
 }
 
 export function VitalsTab({ editable, vitals, onVitalsChange, history = [] }: VitalsTabProps) {
-  const set = (key: keyof ChartVitalsSlice, value: string) => {
-    onVitalsChange?.({ ...vitals, [key]: value });
-  };
-
   if (editable) {
     return (
       <div className="grid grid-cols-2 gap-2">
@@ -31,17 +29,17 @@ export function VitalsTab({ editable, vitals, onVitalsChange, history = [] }: Vi
           <Input
             id="chart-weight"
             value={vitals.weightKg}
-            onChange={(e) => set('weightKg', e.target.value)}
+            onChange={(e) => onVitalsChange?.({ ...vitals, weightKg: e.target.value })}
           />
         </div>
-        <div>
-          <Label htmlFor="chart-temp">Temp (°C)</Label>
-          <Input
-            id="chart-temp"
-            value={vitals.temperatureC}
-            onChange={(e) => set('temperatureC', e.target.value)}
-          />
-        </div>
+        <TemperatureField
+          id="chart-temp"
+          value={vitals.temperatureValue}
+          unit={vitals.temperatureUnit}
+          onChange={(temperatureValue, temperatureUnit) =>
+            onVitalsChange?.({ ...vitals, temperatureValue, temperatureUnit })
+          }
+        />
       </div>
     );
   }
@@ -63,7 +61,7 @@ export function VitalsTab({ editable, vitals, onVitalsChange, history = [] }: Vi
           <p className="text-sm font-medium mt-1">
             {[
               formatPetWeight(row.weightKg) ? `${formatPetWeight(row.weightKg)} kg` : null,
-              row.temperatureC ? `${row.temperatureC} °C` : null,
+              formatTemperature({ temperatureC: row.temperatureC, temperatureUnit: row.temperatureUnit }),
             ]
               .filter(Boolean)
               .join(' · ') || '—'}

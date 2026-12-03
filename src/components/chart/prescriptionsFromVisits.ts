@@ -1,3 +1,5 @@
+import { temperatureUnit, type TemperatureUnit } from './temperature.ts';
+
 export type VisitPrescriptionSource = {
   uuid: string;
   completedAt?: string | null;
@@ -28,6 +30,7 @@ export type VitalHistoryItem = {
   doctorName: string | null;
   weightKg: string;
   temperatureC: string;
+  temperatureUnit: TemperatureUnit;
 };
 
 export type NoteHistoryItem = {
@@ -71,7 +74,6 @@ export function prescriptionsFromVisits(
   }
   return sortByDateDesc(rows);
 }
-
 export function vitalsFromVisits(visits: VisitPrescriptionSource[]): VitalHistoryItem[] {
   const rows: VitalHistoryItem[] = [];
   for (const visit of visits) {
@@ -86,6 +88,7 @@ export function vitalsFromVisits(visits: VisitPrescriptionSource[]): VitalHistor
       doctorName: visit.doctorName ?? null,
       weightKg,
       temperatureC,
+      temperatureUnit: temperatureUnit(raw?.temperatureUnit),
     });
   }
   return sortByDateDesc(rows);

@@ -23,6 +23,7 @@ import {
 import { Loader2, Plus, Video } from 'lucide-react';
 import { VisitChartTabs } from '@/components/chart/VisitChartTabs';
 import { chartSlicesFromVisit } from '@/components/chart/chartSlices';
+import { formatTemperature, isValidTemperature, temperatureToCelsius } from '@/components/chart/temperature';
 import {
   EMPTY_NOTES,
   EMPTY_VITALS,
@@ -364,11 +365,19 @@ export default function DoctorAppointments() {
       toast.error('Enter a valid weight greater than zero');
       return;
     }
+    if (!isValidTemperature(vitals.temperatureValue, vitals.temperatureUnit)) {
+      setChartTab('vitals');
+      toast.error('Enter a valid temperature');
+      return;
+    }
     setBusy(true);
     try {
-      const vitalsPayload: Record<string, number> = {};
+      const vitalsPayload: Record<string, number | string> = {};
       if (vitals.weightKg.trim()) vitalsPayload.weightKg = Number(vitals.weightKg);
-      if (vitals.temperatureC) vitalsPayload.temperatureC = Number(vitals.temperatureC);
+      if (vitals.temperatureValue.trim()) {
+        vitalsPayload.temperatureC = temperatureToCelsius(vitals.temperatureValue, vitals.temperatureUnit);
+        vitalsPayload.temperatureUnit = vitals.temperatureUnit;
+      }
       const saved = await saveDoctorVisitChart(chartVisit.uuid, {
         examinationNotes: notes.examinationNotes,
         assessment: notes.assessment,
@@ -779,7 +788,7 @@ export default function DoctorAppointments() {
               <DetailField label="Exam notes" value={detail.visit.chart?.examinationNotes} />
               <DetailField label="Plan" value={detail.visit.chart?.plan} />
               <DetailField label="Weight" value={formatPetWeight(detail.visit.chart?.vitals?.weightKg) ? `${formatPetWeight(detail.visit.chart.vitals.weightKg)} kg` : null} />
-              <DetailField label="Temperature" value={detail.visit.chart?.vitals?.temperatureC ? `${detail.visit.chart.vitals.temperatureC} °C` : null} />
+              <DetailField label="Temperature" value={formatTemperature(detail.visit.chart?.vitals)} />
             </div>
           ) : null}
           <DialogFooter className="gap-2 flex-wrap">

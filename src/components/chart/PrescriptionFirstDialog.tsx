@@ -39,6 +39,8 @@ import {
 } from '@/services/clinicService';
 import { PetNameType } from '@/components/ui/PetNameType';
 import { createPrescriptionFirst, type PrescriptionFirstPayload } from '@/services/visitService';
+import { TemperatureField } from './TemperatureField';
+import { isValidTemperature, temperatureToCelsius, type TemperatureUnit } from './temperature';
 import {
   digitsOnlyPhone,
   parseApiErrorMessage,
@@ -65,7 +67,8 @@ const EMPTY_FORM = {
   petPhotoUrl: '',
   reason: '',
   urgency: 'ROUTINE' as VisitUrgency,
-  temperatureC: '',
+  temperatureValue: '',
+  temperatureUnit: 'F' as TemperatureUnit,
   weightKg: '',
   examinationNotes: '',
   assessment: '',
@@ -261,6 +264,9 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
     if (form.weightKg.trim() && (!Number.isFinite(Number(form.weightKg)) || Number(form.weightKg) <= 0)) {
       return toast.error('Enter a valid weight greater than zero');
     }
+    if (!isValidTemperature(form.temperatureValue, form.temperatureUnit)) {
+      return toast.error('Enter a valid temperature');
+    }
     if (mode === 'new') {
       const errors: Record<string, string> = {};
       if (!form.ownerFirstName.trim()) errors.ownerFirstName = 'First name is required';
@@ -274,7 +280,10 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
     }
 
     const vitals: Record<string, unknown> = {};
-    if (form.temperatureC && Number.isFinite(Number(form.temperatureC))) vitals.temperatureC = Number(form.temperatureC);
+    if (form.temperatureValue.trim()) {
+      vitals.temperatureC = temperatureToCelsius(form.temperatureValue, form.temperatureUnit);
+      vitals.temperatureUnit = form.temperatureUnit;
+    }
     if (form.weightKg.trim()) vitals.weightKg = Number(form.weightKg);
 
     const payload: PrescriptionFirstPayload = {
@@ -613,7 +622,14 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            {field('rx-temp', 'Temperature (°C)', 'temperatureC')}
+            <TemperatureField
+              id="rx-temp"
+              value={form.temperatureValue}
+              unit={form.temperatureUnit}
+              onChange={(temperatureValue, temperatureUnit) =>
+                setForm((current) => ({ ...current, temperatureValue, temperatureUnit }))
+              }
+            />
             {field('rx-weight', 'Weight (kg)', 'weightKg')}
           </div>
           {field('rx-exam', 'Examination / symptoms', 'examinationNotes', true)}

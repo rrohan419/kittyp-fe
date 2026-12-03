@@ -93,6 +93,7 @@ import { NowGutterMark, NowIndicator, useTickingNow } from '@/components/schedul
 import { WeekCalendarSlotLayer } from '@/components/schedule/weekCalendarSlotLayer';
 import { VisitChartTabs } from '@/components/chart/VisitChartTabs';
 import type { ChartTabId } from '@/components/chart/chartTabs';
+import { isValidTemperature, temperatureFromVitals, temperatureToCelsius, type TemperatureUnit } from '@/components/chart/temperature';
 import {
   HOUR_PX,
   eventLayout,
@@ -136,7 +137,7 @@ function chartFormFromVisit(visit: ClinicVisitModel, petWeight = '') {
     nextVisitNotes: visit.chart?.nextVisitNotes || '',
     internalNotes: visit.chart?.internalNotes || '',
     weightKg: formatPetWeight((visit.chart?.vitals as { weightKg?: number })?.weightKg ?? petWeight),
-    temperatureC: String((visit.chart?.vitals as { temperatureC?: number })?.temperatureC ?? ''),
+    ...temperatureFromVitals(visit.chart?.vitals),
   };
 }
 
@@ -171,7 +172,8 @@ export default function DoctorHome() {
     nextVisitNotes: '',
     internalNotes: '',
     weightKg: '',
-    temperatureC: '',
+    temperatureValue: '',
+    temperatureUnit: 'F' as TemperatureUnit,
   });
 
   const currentHour = new Date().getHours();
@@ -532,11 +534,19 @@ export default function DoctorHome() {
       toast.error('Add an assessment / diagnosis before completing');
       return;
     }
+    if (!isValidTemperature(form.temperatureValue, form.temperatureUnit)) {
+      setChartTab('vitals');
+      toast.error('Enter a valid temperature');
+      return;
+    }
     setBusy(true);
     try {
-      const vitals: Record<string, number> = {};
+      const vitals: Record<string, number | string> = {};
       if (form.weightKg) vitals.weightKg = Number(form.weightKg);
-      if (form.temperatureC) vitals.temperatureC = Number(form.temperatureC);
+      if (form.temperatureValue.trim()) {
+        vitals.temperatureC = temperatureToCelsius(form.temperatureValue, form.temperatureUnit);
+        vitals.temperatureUnit = form.temperatureUnit;
+      }
       await saveDoctorVisitChart(chartVisit.uuid, {
         examinationNotes: form.examinationNotes,
         assessment: form.assessment,
@@ -1148,12 +1158,13 @@ export default function DoctorHome() {
               tab={chartTab}
               onTabChange={setChartTab}
               editable={canEditVisitChart(chartVisit)}
-              vitals={{ weightKg: form.weightKg, temperatureC: form.temperatureC }}
+              vitals={{ weightKg: form.weightKg, temperatureValue: form.temperatureValue, temperatureUnit: form.temperatureUnit }}
               onVitalsChange={(vitals) =>
                 setForm((current) => ({
                   ...current,
                   weightKg: vitals.weightKg,
-                  temperatureC: vitals.temperatureC,
+                  temperatureValue: vitals.temperatureValue,
+                  temperatureUnit: vitals.temperatureUnit,
                 }))
               }
               notes={{
