@@ -1,10 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { format, isValid, parseISO } from 'date-fns';
-import { Eye, FileText, Loader2 } from 'lucide-react';
+import { Camera, Eye, FileText, ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { fetchClinicPetMedicalProfile, fetchClinicPetVisits } from '@/services/clinicService';
 import type { DoctorSmartPhrase } from '@/services/doctorSmartPhraseService';
+import type { VisitPrescriptionPhotoModel } from '@/services/clinicService';
+import {
+  deleteVisitPrescriptionPhoto,
+  uploadVisitPrescriptionPhotos,
+} from '@/services/visitService';
+import { preparePrescriptionPhoto } from '@/utils/prescriptionPhoto';
+import { parseApiErrorMessage } from '@/utils/validation';
+import { toast } from 'sonner';
 import { PrescriptionDocument } from './PrescriptionDocument';
 import { SmartPhraseTextarea } from './SmartPhraseTextarea';
 import type { PrescriptionPetDetails } from './prescriptionPet';
@@ -23,6 +31,7 @@ export type ThisVisitRef = {
   uuid: string;
   doctorName?: string | null;
   date?: string | null;
+  prescriptionPhotos?: VisitPrescriptionPhotoModel[];
 };
 
 export interface PrescriptionsTabProps {
@@ -72,9 +81,19 @@ export function PrescriptionsTab({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openRecord, setOpenRecord] = useState<PrescriptionHistoryItem | null>(null);
+  const [photos, setPhotos] = useState<VisitPrescriptionPhotoModel[]>(
+    thisVisit?.prescriptionPhotos ?? []
+  );
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const galleryInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
 
   const preloaded = history !== undefined;
   const resolvedPet = useMemo(() => mergePet(pet, profilePet), [pet, profilePet]);
+
+  useEffect(() => {
+    setPhotos(thisVisit?.prescriptionPhotos ?? []);
+  }, [thisVisit?.uuid, thisVisit?.prescriptionPhotos]);
 
   useEffect(() => {
     if (!clinicUuid || !petUuid) {
@@ -144,7 +163,55 @@ export function PrescriptionsTab({
       date: thisVisit.date || new Date().toISOString(),
       doctorName: thisVisit.doctorName ?? null,
       plan: plan.trim(),
+      photos,
     });
+  };
+
+  const uploadPhotos = async (files: File[]) => {
+    if (!thisVisit) {
+      toast.error('Save or open a visit before uploading prescription photos');
+      return;
+    }
+    if (!files.length) return;
+    if (photos.length + files.length > 5) {
+      toast.error('A visit can have at most 5 prescription photos');
+      return;
+    }
+    setPhotoBusy(true);
+    try {
+      const prepared = [];
+      for (const file of files) prepared.push(await preparePrescriptionPhoto(file));
+      setPhotos(await uploadVisitPrescriptionPhotos(thisVisit.uuid, prepared));
+      toast.success(`${prepared.length === 1 ? 'Photo' : 'Photos'} uploaded`);
+    } catch (err) {
+      const axiosError = err as { response?: { data?: unknown }; message?: string };
+      toast.error(parseApiErrorMessage(
+        JSON.stringify(axiosError.response?.data ?? ''),
+        axiosError.message || 'Could not upload prescription photos'
+      ));
+    } finally {
+      setPhotoBusy(false);
+      if (galleryInput.current) galleryInput.current.value = '';
+      if (cameraInput.current) cameraInput.current.value = '';
+    }
+  };
+
+  const removePhoto = async (photo: VisitPrescriptionPhotoModel) => {
+    if (!thisVisit || photoBusy) return;
+    setPhotoBusy(true);
+    try {
+      await deleteVisitPrescriptionPhoto(thisVisit.uuid, photo.uuid);
+      setPhotos((current) => current.filter((item) => item.uuid !== photo.uuid));
+      toast.success('Prescription photo removed');
+    } catch (err) {
+      const axiosError = err as { response?: { data?: unknown }; message?: string };
+      toast.error(parseApiErrorMessage(
+        JSON.stringify(axiosError.response?.data ?? ''),
+        axiosError.message || 'Could not remove prescription photo'
+      ));
+    } finally {
+      setPhotoBusy(false);
+    }
   };
 
   return (
@@ -176,6 +243,96 @@ export function PrescriptionsTab({
                 <Eye className="h-4 w-4 mr-1.5" />
                 Preview
               </Button>
+            ) : null}
+          </div>
+          <div className="mt-4 rounded-xl border border-dashed border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium">Prescription photos</p>
+                <p className="text-xs text-muted-foreground">
+                  JPEG output · compressed before upload · up to 5 pages
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={photoBusy || photos.length >= 5 || !thisVisit}
+                  onClick={() => cameraInput.current?.click()}
+                >
+                  <Camera className="h-4 w-4 mr-1.5" />
+                  Take photo
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={photoBusy || photos.length >= 5 || !thisVisit}
+                  onClick={() => galleryInput.current?.click()}
+                >
+                  <ImagePlus className="h-4 w-4 mr-1.5" />
+                  Choose
+                </Button>
+              </div>
+            </div>
+            <input
+              ref={cameraInput}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(event) => void uploadPhotos(Array.from(event.target.files ?? []))}
+            />
+            <input
+              ref={galleryInput}
+              type="file"
+              accept="image/*,.heic,.heif"
+              multiple
+              className="hidden"
+              onChange={(event) => void uploadPhotos(Array.from(event.target.files ?? []))}
+            />
+            {photoBusy ? (
+              <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Converting and uploading…
+              </div>
+            ) : null}
+            {photos.length ? (
+              <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {photos.map((photo) => (
+                  <div key={photo.uuid} className="relative rounded-lg border bg-muted overflow-hidden">
+                    <button
+                      type="button"
+                      className="block w-full"
+                      onClick={() => setOpenRecord({
+                        visitUuid: thisVisit?.uuid ?? '',
+                        bookingId: thisVisit?.uuid ?? '',
+                        date: thisVisit?.date ?? null,
+                        doctorName: thisVisit?.doctorName ?? null,
+                        plan,
+                        photos,
+                      })}
+                    >
+                      <img src={photo.url} alt={`Prescription page ${photo.pageNumber}`} className="h-28 w-full object-cover" />
+                    </button>
+                    <div className="absolute bottom-1 left-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white">
+                      Page {photo.pageNumber}
+                    </div>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="destructive"
+                      className="absolute right-1 top-1 h-7 w-7"
+                      disabled={photoBusy}
+                      aria-label={`Remove prescription page ${photo.pageNumber}`}
+                      onClick={() => void removePhoto(photo)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
             ) : null}
           </div>
           {!onSavePrescription ? (
@@ -213,7 +370,9 @@ export function PrescriptionsTab({
                         {formatVisitDate(row.date)}
                         {row.doctorName ? ` · ${row.doctorName}` : ''}
                       </p>
-                      <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{row.plan}</p>
+                      <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
+                        {row.plan || `${row.photos.length} prescription photo${row.photos.length === 1 ? '' : 's'}`}
+                      </p>
                     </div>
                   </div>
                 </button>

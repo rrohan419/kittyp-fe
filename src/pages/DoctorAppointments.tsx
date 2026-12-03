@@ -896,6 +896,7 @@ export default function DoctorAppointments() {
                       uuid: chartVisit.uuid,
                       doctorName: chartVisit.doctorName,
                       date: chartVisit.startedAt || chartVisit.createdAt,
+                      prescriptionPhotos: chartVisit.prescriptionPhotos,
                     }
                   : null
               }

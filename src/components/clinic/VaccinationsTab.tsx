@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Pencil, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -19,8 +19,10 @@ import {
   VaccineCatalogModel,
   VaccineScheduleModel,
   addClinicVaccineDue,
+  deleteClinicVaccine,
   fetchVaccineCatalog,
   markClinicVaccineGiven,
+  updateClinicVaccine,
 } from '@/services/clinicService';
 import { uploadClinicalFiles } from '@/services/fileUploadService';
 import { parseApiErrorMessage } from '@/utils/validation';
@@ -52,15 +54,23 @@ export function VaccinationsTab({
 }) {
   const [dueOpen, setDueOpen] = useState(false);
   const [givenOpen, setGivenOpen] = useState<VaccineScheduleModel | null>(null);
+  const [editOpen, setEditOpen] = useState<VaccineScheduleModel | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState<VaccineScheduleModel | null>(null);
   const [saving, setSaving] = useState(false);
   const [catalog, setCatalog] = useState<VaccineCatalogModel[]>([]);
   const [vaccineMasterId, setVaccineMasterId] = useState('');
   const [dueDate, setDueDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [givenDate, setGivenDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [file, setFile] = useState<File | null>(null);
+  const [editVaccineId, setEditVaccineId] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editCompleted, setEditCompleted] = useState(false);
+  const [editCompletedDate, setEditCompletedDate] = useState('');
+  const [editFile, setEditFile] = useState<File | null>(null);
+  const [removeCertificate, setRemoveCertificate] = useState(false);
 
   useEffect(() => {
-    if (!dueOpen) return;
+    if (!dueOpen && !editOpen) return;
     let cancelled = false;
     fetchVaccineCatalog(clinicUuid, species)
       .then((rows) => {
@@ -72,7 +82,17 @@ export function VaccinationsTab({
     return () => {
       cancelled = true;
     };
-  }, [dueOpen, clinicUuid, species]);
+  }, [dueOpen, editOpen, clinicUuid, species]);
+
+  const startEdit = (vaccine: VaccineScheduleModel) => {
+    setEditVaccineId(String(vaccine.vaccineMasterId ?? ''));
+    setEditDueDate(vaccine.dueDate || format(new Date(), 'yyyy-MM-dd'));
+    setEditCompleted(Boolean(vaccine.completed));
+    setEditCompletedDate(vaccine.completedDate || format(new Date(), 'yyyy-MM-dd'));
+    setEditFile(null);
+    setRemoveCertificate(false);
+    setEditOpen(vaccine);
+  };
 
   const addDue = async (event: FormEvent) => {
     event.preventDefault();
@@ -126,6 +146,53 @@ export function VaccinationsTab({
     }
   };
 
+  const editVaccine = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!editOpen || !editVaccineId) return;
+    setSaving(true);
+    try {
+      let certificateUrl: string | undefined;
+      if (editFile) {
+        const urls = await uploadClinicalFiles([editFile], {
+          clinicUuid,
+          petUuid,
+          kind: 'vaccines',
+        });
+        certificateUrl = urls[0];
+      }
+      await updateClinicVaccine(clinicUuid, petUuid, editOpen.id, {
+        vaccineMasterId: Number(editVaccineId),
+        dueDate: editDueDate,
+        completed: editCompleted,
+        completedDate: editCompleted ? editCompletedDate : undefined,
+        certificateUrl,
+        removeCertificate,
+      });
+      toast.success('Vaccination updated');
+      setEditOpen(null);
+      await onSaved();
+    } catch (err) {
+      toast.error(apiError(err, 'Failed to update vaccination'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteVaccine = async () => {
+    if (!deleteOpen) return;
+    setSaving(true);
+    try {
+      await deleteClinicVaccine(clinicUuid, petUuid, deleteOpen.id);
+      toast.success('Vaccination deleted');
+      setDeleteOpen(null);
+      await onSaved();
+    } catch (err) {
+      toast.error(apiError(err, 'Failed to delete vaccination'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const due = vaccinations.filter((v) => !v.completed);
   const given = vaccinations.filter((v) => v.completed);
 
@@ -151,6 +218,12 @@ export function VaccinationsTab({
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant="outline">Due</Badge>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => startEdit(v)} aria-label="Edit vaccination">
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" onClick={() => setDeleteOpen(v)} aria-label="Delete vaccination">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -193,7 +266,9 @@ export function VaccinationsTab({
                     </a>
                   )}
                 </div>
-                <Badge variant="secondary">Given</Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant="secondary">Given</Badge>
+                </div>
               </CardContent>
             </Card>
           ))
@@ -269,6 +344,99 @@ export function VaccinationsTab({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!editOpen} onOpenChange={(next) => !saving && !next && setEditOpen(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit vaccination</DialogTitle>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={editVaccine}>
+            <div className="space-y-2">
+              <Label>Vaccine</Label>
+              <Select value={editVaccineId} onValueChange={setEditVaccineId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select vaccine" />
+                </SelectTrigger>
+                <SelectContent>
+                  {catalog.map((v) => (
+                    <SelectItem key={v.id} value={String(v.id)}>{v.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Due date</Label>
+              <DatePicker value={editDueDate} onChange={setEditDueDate} />
+            </div>
+            <div className="space-y-2">
+              <Label>Status</Label>
+              <Select value={editCompleted ? 'given' : 'due'} onValueChange={(value) => setEditCompleted(value === 'given')}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="due">Due</SelectItem>
+                  <SelectItem value="given">Given</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {editCompleted ? (
+              <>
+                <div className="space-y-2">
+                  <Label>Given date</Label>
+                  <DatePicker value={editCompletedDate} onChange={setEditCompletedDate} disableFuture />
+                </div>
+                {editOpen?.certificateUrl ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={removeCertificate}
+                      onChange={(event) => setRemoveCertificate(event.target.checked)}
+                    />
+                    Remove current certificate
+                  </label>
+                ) : null}
+                <div className="space-y-2">
+                  <Label htmlFor="edit-vaccine-cert">Replace certificate (optional)</Label>
+                  <Input
+                    id="edit-vaccine-cert"
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                    onChange={(event) => {
+                      setEditFile(event.target.files?.[0] ?? null);
+                      setRemoveCertificate(false);
+                    }}
+                  />
+                </div>
+              </>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={saving} onClick={() => setEditOpen(null)}>Cancel</Button>
+              <Button type="submit" disabled={saving || !editVaccineId || !editDueDate}>
+                {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Save changes
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!deleteOpen} onOpenChange={(next) => !saving && !next && setDeleteOpen(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete vaccination?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {deleteOpen?.vaccineName} will be removed from this pet&apos;s vaccination record.
+            This also cancels any pending reminders.
+          </p>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setDeleteOpen(null)}>Cancel</Button>
+            <Button type="button" variant="destructive" disabled={saving} onClick={() => void deleteVaccine()}>
+              {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Delete
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
