@@ -258,6 +258,9 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
   const save = async (confirmNewConsultation: boolean) => {
     if (!form.plan.trim()) return toast.error('Add a prescription before saving');
     if (mode === 'existing' && !petUuid) return toast.error('Select a pet');
+    if (form.weightKg.trim() && (!Number.isFinite(Number(form.weightKg)) || Number(form.weightKg) <= 0)) {
+      return toast.error('Enter a valid weight greater than zero');
+    }
     if (mode === 'new') {
       const errors: Record<string, string> = {};
       if (!form.ownerFirstName.trim()) errors.ownerFirstName = 'First name is required';
@@ -272,7 +275,7 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
 
     const vitals: Record<string, unknown> = {};
     if (form.temperatureC && Number.isFinite(Number(form.temperatureC))) vitals.temperatureC = Number(form.temperatureC);
-    if (form.weightKg && Number.isFinite(Number(form.weightKg))) vitals.weightKg = Number(form.weightKg);
+    if (form.weightKg.trim()) vitals.weightKg = Number(form.weightKg);
 
     const payload: PrescriptionFirstPayload = {
       clinicUuid,

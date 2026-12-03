@@ -214,7 +214,7 @@ function toNutritionPlan(
       title: tip,
     })) || [],
     dailyLogs,
-    weightHistory: weights.map((weight): WeightLog => ({
+    weightHistory: [...weights].sort((a, b) => a.recordedAt.localeCompare(b.recordedAt)).map((weight): WeightLog => ({
       date: weight.recordedAt.slice(0, 10),
       weight: weight.weight,
     })),

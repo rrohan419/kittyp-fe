@@ -359,10 +359,15 @@ export default function DoctorAppointments() {
       toast.error('Add an assessment / diagnosis before completing');
       return;
     }
+    if (vitals.weightKg.trim() && (!Number.isFinite(Number(vitals.weightKg)) || Number(vitals.weightKg) <= 0)) {
+      setChartTab('vitals');
+      toast.error('Enter a valid weight greater than zero');
+      return;
+    }
     setBusy(true);
     try {
       const vitalsPayload: Record<string, number> = {};
-      if (vitals.weightKg) vitalsPayload.weightKg = Number(vitals.weightKg);
+      if (vitals.weightKg.trim()) vitalsPayload.weightKg = Number(vitals.weightKg);
       if (vitals.temperatureC) vitalsPayload.temperatureC = Number(vitals.temperatureC);
       const saved = await saveDoctorVisitChart(chartVisit.uuid, {
         examinationNotes: notes.examinationNotes,

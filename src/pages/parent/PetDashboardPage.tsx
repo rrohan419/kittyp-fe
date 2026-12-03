@@ -77,7 +77,7 @@ export default function PetDashboardPage() {
   }, [petId]);
 
   const pet = dashboard?.pet ?? profilePet;
-  const editablePet: PetProfile | undefined = profilePet ?? dashboard?.pet;
+  const editablePet: PetProfile | undefined = dashboard?.pet ?? profilePet;
   const chartData = useMemo(
     () =>
       [...weights]
