@@ -20,7 +20,7 @@ function dateTimeLabel(value: string) {
 }
 
 export default function ClinicEmailUsagePage({ embedded = false }: { embedded?: boolean }) {
-  const { clinic, clinicUuid, isPersonalPractice, loading: clinicLoading } = useActiveClinic();
+  const { clinic, clinicUuid, loading: clinicLoading } = useActiveClinic();
   const location = useLocation();
   const doctorPortal = location.pathname.startsWith('/doctor');
   const [usage, setUsage] = useState<ClinicEmailUsage | null>(null);
@@ -33,7 +33,7 @@ export default function ClinicEmailUsagePage({ embedded = false }: { embedded?: 
   }, [clinicUuid]);
 
   useEffect(() => {
-    if (!clinicUuid || (doctorPortal && !isPersonalPractice)) {
+    if (!clinicUuid) {
       setUsage(null);
       setLoading(false);
       setError(null);
@@ -46,8 +46,14 @@ export default function ClinicEmailUsagePage({ embedded = false }: { embedded?: 
       .then((result) => {
         if (active) setUsage(result);
       })
-      .catch(() => {
-        if (active) setError('Email usage could not be loaded. Please try again.');
+      .catch((err: unknown) => {
+        if (active) {
+          if ((err as { response?: { status?: number } })?.response?.status === 403) {
+            setError('Email credit usage is available to clinic managers only.');
+          } else {
+            setError('Email usage could not be loaded. Please try again.');
+          }
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -55,7 +61,7 @@ export default function ClinicEmailUsagePage({ embedded = false }: { embedded?: 
     return () => {
       active = false;
     };
-  }, [clinicUuid, doctorPortal, isPersonalPractice, pageNumber]);
+  }, [clinicUuid, pageNumber]);
 
   const usedPercent = usage
     ? Math.min(100, (usage.sentThisMonth / usage.monthlyAllowance) * 100)
@@ -74,12 +80,6 @@ export default function ClinicEmailUsagePage({ embedded = false }: { embedded?: 
       </header>
 
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-
-      {doctorPortal && !isPersonalPractice && (
-        <p className="text-sm text-muted-foreground">
-          Email credit usage is available to the owner of a personal practice.
-        </p>
-      )}
 
       {(loading || clinicLoading) && !usage && (
         <p className="py-8 text-center text-sm text-muted-foreground">Loading email usage...</p>
