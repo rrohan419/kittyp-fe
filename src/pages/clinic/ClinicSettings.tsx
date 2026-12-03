@@ -18,7 +18,9 @@ import {
   StaffMemberModel,
   updateClinic,
   updateDoctorInventoryAccess,
+  updateDoctorMessagingAccess,
   updateStaffInventoryAccess,
+  updateStaffMessagingAccess,
   verifyClinicContactOtp,
 } from '@/services/clinicService';
 import { ClinicHoursDisplay, ClinicHoursEditor } from '@/components/clinic/ClinicHoursEditor';
@@ -45,7 +47,7 @@ export default function ClinicSettings() {
   const canManagePracticeProfile =
     hasRole(user?.roles, ROLES.CLINIC_ADMIN) ||
     (hasRole(user?.roles, ROLES.DOCTOR) && !!clinic?.personal);
-  const showInventoryAccess = hasRole(user?.roles, ROLES.CLINIC_ADMIN) && !clinic?.personal;
+  const showOrganizationAccess = hasRole(user?.roles, ROLES.CLINIC_ADMIN) && !clinic?.personal;
   const [staff, setStaff] = useState<StaffMemberModel[]>([]);
   const [doctors, setDoctors] = useState<ClinicDoctorModel[]>([]);
   const [accessLoading, setAccessLoading] = useState(false);
@@ -81,7 +83,7 @@ export default function ClinicSettings() {
   }, [clinicUuid]);
 
   useEffect(() => {
-    if (!clinicUuid || !showInventoryAccess) {
+    if (!clinicUuid || !showOrganizationAccess) {
       setStaff([]);
       setDoctors([]);
       return;
@@ -98,7 +100,7 @@ export default function ClinicSettings() {
         if (!cancelled) {
           setStaff([]);
           setDoctors([]);
-          toast.error('Could not load inventory access');
+          toast.error('Could not load clinic access settings');
         }
       })
       .finally(() => {
@@ -107,7 +109,7 @@ export default function ClinicSettings() {
     return () => {
       cancelled = true;
     };
-  }, [clinicUuid, showInventoryAccess]);
+  }, [clinicUuid, showOrganizationAccess]);
 
   const setStaffInventoryAccess = async (member: StaffMemberModel, canEditInventory: boolean) => {
     if (!clinicUuid) return;
@@ -140,6 +142,42 @@ export default function ClinicSettings() {
       );
     } catch {
       toast.error('Could not update inventory access');
+    } finally {
+      setSavingAccessKey(null);
+    }
+  };
+
+  const setStaffMessagingAccess = async (member: StaffMemberModel, canUseMessaging: boolean) => {
+    if (!clinicUuid) return;
+    setSavingAccessKey(`staff-messaging:${member.userUuid}`);
+    try {
+      const updated = await updateStaffMessagingAccess(clinicUuid, member.userUuid, canUseMessaging);
+      setStaff((rows) =>
+        rows.map((row) =>
+          row.userUuid === member.userUuid ? { ...row, canUseMessaging: updated.canUseMessaging } : row
+        )
+      );
+    } catch {
+      toast.error('Could not update messaging access');
+    } finally {
+      setSavingAccessKey(null);
+    }
+  };
+
+  const setDoctorMessagingAccess = async (doctor: ClinicDoctorModel, canUseMessaging: boolean) => {
+    if (!clinicUuid || doctor.clinicOwner) return;
+    setSavingAccessKey(`doctor-messaging:${doctor.doctorUuid}`);
+    try {
+      const updated = await updateDoctorMessagingAccess(clinicUuid, doctor.doctorUuid, canUseMessaging);
+      setDoctors((rows) =>
+        rows.map((row) =>
+          row.doctorUuid === doctor.doctorUuid
+            ? { ...row, canUseMessaging: updated.canUseMessaging, clinicOwner: updated.clinicOwner }
+            : row
+        )
+      );
+    } catch {
+      toast.error('Could not update messaging access');
     } finally {
       setSavingAccessKey(null);
     }
@@ -639,7 +677,7 @@ export default function ClinicSettings() {
         </CardContent>
       </Card>
 
-      {showInventoryAccess ? (
+      {showOrganizationAccess ? (
         <Card className="border-0 shadow-sm">
           <CardHeader>
             <CardTitle className="text-base">Inventory</CardTitle>
@@ -708,6 +746,86 @@ export default function ClinicSettings() {
                             disabled={savingAccessKey === `staff:${member.userUuid}`}
                             onCheckedChange={(checked) => void setStaffInventoryAccess(member, checked)}
                             aria-label={`Allow ${member.name || member.email} to add and edit inventory items`}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {showOrganizationAccess ? (
+        <Card className="border-0 shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-base">Message templates &amp; messaging</CardTitle>
+            <CardDescription>
+              Choose which doctors and staff can view approved message templates and use clinic messaging.
+              Clinic owners always have access.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {accessLoading ? (
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            ) : (
+              <>
+                <div>
+                  <p className="mb-2 text-sm font-medium">Doctors</p>
+                  {doctors.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No doctors yet.{' '}
+                      <Link to="/clinic/doctors" className="text-primary underline-offset-4 hover:underline">
+                        Invite a doctor
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    <ul className="divide-y">
+                      {doctors.map((doctor) => (
+                        <li key={doctor.doctorUuid} className="flex items-center justify-between gap-3 py-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">{doctor.name || doctor.email}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {doctor.clinicOwner ? 'Clinic owner · always on' : 'View templates and use clinic messaging'}
+                            </p>
+                          </div>
+                          <Switch
+                            checked={Boolean(doctor.canUseMessaging || doctor.clinicOwner)}
+                            disabled={Boolean(doctor.clinicOwner) || savingAccessKey === `doctor-messaging:${doctor.doctorUuid}`}
+                            onCheckedChange={(checked) => void setDoctorMessagingAccess(doctor, checked)}
+                            aria-label={`Allow ${doctor.name || doctor.email} to view approved message templates and use clinic messaging`}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div>
+                  <p className="mb-2 text-sm font-medium">Staff</p>
+                  {staff.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No staff yet.{' '}
+                      <Link to="/clinic/staff" className="text-primary underline-offset-4 hover:underline">
+                        Invite staff
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    <ul className="divide-y">
+                      {staff.map((member) => (
+                        <li key={member.userUuid} className="flex items-center justify-between gap-3 py-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">{member.name || member.email}</p>
+                            <p className="text-xs text-muted-foreground">View templates and use clinic messaging</p>
+                          </div>
+                          <Switch
+                            checked={Boolean(member.canUseMessaging)}
+                            disabled={savingAccessKey === `staff-messaging:${member.userUuid}`}
+                            onCheckedChange={(checked) => void setStaffMessagingAccess(member, checked)}
+                            aria-label={`Allow ${member.name || member.email} to view approved message templates and use clinic messaging`}
                           />
                         </li>
                       ))}

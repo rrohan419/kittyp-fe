@@ -9,6 +9,7 @@ export interface PetProfileSummary {
 }
 
 export interface Meal {
+  dailyPlanId?: number;
   time: string;
   foodType: string;
   portionSize: string;

@@ -77,6 +77,8 @@ const emptyOwnerEdit = {
   lastName: '',
   email: '',
   phone: '',
+  whatsappCountryCode: '+91',
+  whatsappNumber: '',
   alternatePhone: '',
   address: '',
   notes: '',
@@ -107,6 +109,7 @@ export default function ClinicOwnerProfile() {
     email?: string;
     phone?: string;
     alternatePhone?: string;
+    whatsappNumber?: string;
   }>({});
   const [editSaving, setEditSaving] = useState(false);
 
@@ -118,6 +121,8 @@ export default function ClinicOwnerProfile() {
       lastName: o.lastName || '',
       email: o.email || '',
       phone: o.phone ? digitsOnlyPhone(o.phone) : '',
+      whatsappCountryCode: o.whatsappCountryCode || '+91',
+      whatsappNumber: o.whatsappNumber ? digitsOnlyPhone(o.whatsappNumber) : '',
       alternatePhone: o.alternatePhone ? digitsOnlyPhone(o.alternatePhone) : '',
       address: o.address || '',
       notes: o.notes || '',
@@ -154,6 +159,12 @@ export default function ClinicOwnerProfile() {
         errors.alternatePhone = altPhoneErr;
       }
     }
+    if (editForm.whatsappNumber.trim()) {
+      const whatsappErr = validatePhone(editForm.whatsappNumber, false);
+      if (whatsappErr) {
+        errors.whatsappNumber = whatsappErr;
+      }
+    }
 
     if (Object.keys(errors).length > 0) {
       setEditErrors(errors);
@@ -167,6 +178,9 @@ export default function ClinicOwnerProfile() {
         lastName: editForm.lastName.trim() || undefined,
         email: editForm.email.trim(),
         phone: editForm.phone.trim() ? digitsOnlyPhone(editForm.phone) : undefined,
+        whatsappCountryCode: editForm.whatsappCountryCode || '+91',
+        whatsappNumber: editForm.whatsappNumber.trim()
+          ? digitsOnlyPhone(editForm.whatsappNumber) : undefined,
         alternatePhone: editForm.alternatePhone.trim() ? digitsOnlyPhone(editForm.alternatePhone) : undefined,
         address: editForm.address.trim() || undefined,
         notes: editForm.notes.trim() || undefined,
@@ -441,6 +455,14 @@ export default function ClinicOwnerProfile() {
               <p className="font-medium">{owner.alternatePhone}</p>
             </div>
           )}
+          <div>
+            <p className="text-muted-foreground text-xs mb-1">WhatsApp</p>
+            <p className="font-medium">
+              {owner.whatsappNumber
+                ? `${owner.whatsappCountryCode || '+91'} ${owner.whatsappNumber}`
+                : 'Not provided'}
+            </p>
+          </div>
           <div>
             <p className="text-muted-foreground text-xs mb-1">Address</p>
             <p className="font-medium flex items-start gap-2">
@@ -818,6 +840,46 @@ export default function ClinicOwnerProfile() {
                 {editErrors.phone && (
                   <p className="text-xs text-destructive">{editErrors.phone}</p>
                 )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="editWhatsappNumber">WhatsApp number</Label>
+                <div className="grid grid-cols-3 gap-2">
+                  <Select
+                    value={editForm.whatsappCountryCode}
+                    onValueChange={(value) =>
+                      setEditForm((prev) => ({ ...prev, whatsappCountryCode: value }))
+                    }
+                  >
+                    <SelectTrigger><SelectValue placeholder="Code" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="+91">+91</SelectItem>
+                      <SelectItem value="+1">+1</SelectItem>
+                      <SelectItem value="+44">+44</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    id="editWhatsappNumber"
+                    className="col-span-2"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="9876543210"
+                    value={editForm.whatsappNumber}
+                    onChange={(e) => {
+                      setEditForm((prev) => ({
+                        ...prev,
+                        whatsappNumber: digitsOnlyPhone(e.target.value),
+                      }));
+                      setEditErrors((prev) => ({ ...prev, whatsappNumber: undefined }));
+                    }}
+                  />
+                </div>
+                {editErrors.whatsappNumber && (
+                  <p className="text-xs text-destructive">{editErrors.whatsappNumber}</p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Linked pet parents verify WhatsApp updates through their own profile.
+                </p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="editAlternatePhone">Alternate phone</Label>

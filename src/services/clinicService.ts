@@ -18,6 +18,8 @@ export interface ClinicModel {
   organizationUuid?: string | null;
   /** Explicit workflow classification, independent of doctor/staff affiliations. */
   practiceModel?: 'PERSONAL_PRACTICE' | 'ORGANIZATION' | null;
+  /** Messaging dashboard entitlement for this practice model. */
+  messagingAvailable?: boolean;
   /** Facility type: CLINIC | HOSPITAL | MOBILE_UNIT | HOME_VISIT | SATELLITE | INDEPENDENT */
   practiceType?: string | null;
   kittypPracticeId?: string | null;
@@ -49,6 +51,7 @@ export interface ClinicDoctorModel {
   clinicUuid?: string | null;
   canEditInventory?: boolean;
   clinicOwner?: boolean;
+  canUseMessaging?: boolean;
 }
 
 export interface ClinicDoctorPatientModel {
@@ -122,6 +125,8 @@ export interface OwnerSummaryModel {
   address?: string;
   linked?: boolean;
   linkedUserUuid?: string;
+  /** Invoice-specific destination; preferred over the display phone when present. */
+  whatsappNumber?: string;
 }
 
 export interface PatientPetModel {
@@ -160,6 +165,9 @@ export interface ClinicOwnerModel {
   email?: string;
   phone?: string;
   alternatePhone?: string;
+  phoneCountryCode?: string;
+  whatsappCountryCode?: string;
+  whatsappNumber?: string;
   address?: string;
   notes?: string;
   linked: boolean;
@@ -424,6 +432,41 @@ export interface ClinicInventoryRequest {
   reorderLevel: number;
   unitPrice: number;
   active?: boolean;
+}
+
+export interface ClinicEmailActivity {
+  id: number;
+  recipientEmail: string;
+  emailType: string;
+  status: 'RESERVED' | 'ACCEPTED' | 'FAILED' | 'BLOCKED';
+  failureCode?: string | null;
+  createdAt: string;
+}
+
+export interface ClinicEmailUsage {
+  monthlyAllowance: number;
+  sentThisMonth: number;
+  reservedThisMonth: number;
+  availableCredits: number;
+  periodStart: string;
+  nextResetDate: string;
+  activities: ClinicEmailActivity[];
+  pageNumber: number;
+  pageSize: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export async function fetchClinicEmailUsage(
+  clinicUuid: string,
+  pageNumber = 0,
+  pageSize = 20
+): Promise<ClinicEmailUsage> {
+  const res = await axiosInstance.get<ApiSuccessResponse<ClinicEmailUsage>>(
+    `/clinic/${clinicUuid}/email-usage`,
+    { params: { pageNumber, pageSize } }
+  );
+  return res.data.data;
 }
 
 export async function fetchClinicReports(
@@ -815,6 +858,7 @@ export interface StaffMemberModel {
   joinedAt?: string | null;
   enabled: boolean;
   canEditInventory?: boolean;
+  canUseMessaging?: boolean;
 }
 
 export async function inviteStaff(
@@ -848,6 +892,30 @@ export async function updateDoctorInventoryAccess(
   const res = await axiosInstance.patch<ApiSuccessResponse<ClinicDoctorModel>>(
     `/clinic/${clinicUuid}/doctors/${doctorUuid}/inventory`,
     { canEditInventory }
+  );
+  return res.data.data;
+}
+
+export async function updateStaffMessagingAccess(
+  clinicUuid: string,
+  userUuid: string,
+  canUseMessaging: boolean
+): Promise<StaffMemberModel> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<StaffMemberModel>>(
+    `/clinic/${clinicUuid}/staff/${userUuid}/messaging`,
+    { canUseMessaging }
+  );
+  return res.data.data;
+}
+
+export async function updateDoctorMessagingAccess(
+  clinicUuid: string,
+  doctorUuid: string,
+  canUseMessaging: boolean
+): Promise<ClinicDoctorModel> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<ClinicDoctorModel>>(
+    `/clinic/${clinicUuid}/doctors/${doctorUuid}/messaging`,
+    { canUseMessaging }
   );
   return res.data.data;
 }
@@ -1062,6 +1130,8 @@ export async function createClinicOwner(
     lastName?: string;
     email: string;
     phone: string;
+    whatsappCountryCode?: string;
+    whatsappNumber?: string;
     alternatePhone?: string;
     address?: string;
     notes?: string;
@@ -1092,6 +1162,8 @@ export async function updateClinicOwner(
     lastName?: string;
     email: string;
     phone?: string;
+    whatsappCountryCode?: string;
+    whatsappNumber?: string;
     alternatePhone?: string;
     address?: string;
     notes?: string;

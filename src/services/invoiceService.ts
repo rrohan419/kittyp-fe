@@ -237,10 +237,13 @@ export async function markInvoicePaid(
   return res.data.data;
 }
 
-/** Resend an existing invoice PDF via WhatsApp (document template). */
-export async function sendInvoiceWhatsApp(uuid: string): Promise<ConsultationInvoice> {
+/** Resend an existing invoice PDF via the approved WhatsApp document template. */
+export async function sendInvoiceWhatsApp(
+  uuid: string,
+  resendConfirmed = false
+): Promise<ConsultationInvoice> {
   const res = await axiosInstance.post<ApiSuccessResponse<ConsultationInvoice>>(
-    `/invoice/${uuid}/send-whatsapp`
+    `/invoice/${uuid}/send-whatsapp?resendConfirmed=${resendConfirmed}`
   );
   return res.data.data;
 }
@@ -313,10 +316,11 @@ export async function markClinicInvoicePaid(
 
 export async function sendClinicInvoiceWhatsApp(
   clinicUuid: string,
-  invoiceUuid: string
+  invoiceUuid: string,
+  resendConfirmed = false
 ): Promise<ConsultationInvoice> {
   const res = await axiosInstance.post<ApiSuccessResponse<ConsultationInvoice>>(
-    `/clinic/${clinicUuid}/invoices/${invoiceUuid}/send-whatsapp`
+    `/clinic/${clinicUuid}/invoices/${invoiceUuid}/send-whatsapp?resendConfirmed=${resendConfirmed}`
   );
   return res.data.data;
 }
