@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { toast } from 'sonner';
 import {
   createFeedingLog,
   fetchFeedingLogs,
@@ -15,6 +16,7 @@ import {
   type PetDailyPlanItem,
 } from '@/services/petNutritionService';
 import { DailyLog, NutritionPlan, NutritionStats, WeightLog } from '@/types/nutrition';
+import { findFeedingLogForItem } from '@/utils/feedingLogMatch';
 
 export const useNutrition = (petId: string) => {
   const [nutritionPlan, setNutritionPlan] = useState<NutritionPlan | null>(null);
@@ -101,8 +103,21 @@ export const useNutrition = (petId: string) => {
   const toggleMealCompletion = useCallback(async (date: string, mealIndex: number) => {
     const meal = nutritionPlan?.dailyLogs.find((log) => log.date === date)?.meals[mealIndex];
     if (!petId || !meal) return;
-    await createFeedingLog(petId, { status: 'COMPLETED', notes: meal.foodType, loggedAt: `${date}T12:00:00` });
-    refresh();
+    if (meal.dailyPlanId == null) {
+      toast.error('This scheduled item cannot be logged. Please reload the tracker and try again.');
+      return;
+    }
+    try {
+      await createFeedingLog(petId, {
+        dailyPlanId: meal.dailyPlanId,
+        status: 'COMPLETED',
+        notes: meal.foodType,
+        loggedAt: `${date}T12:00:00`,
+      });
+      refresh();
+    } catch {
+      toast.error('Could not save feeding log');
+    }
   }, [nutritionPlan, petId, refresh]);
 
   const toggleSupplementCompletion = useCallback(async (_date: string, _supplementIndex: number) => undefined, []);
@@ -147,10 +162,11 @@ function toNutritionPlan(
     const dayItems = dailyItems.filter((item) => item.day?.slice(0, 10) === date);
     const dayLogs = logs.filter((log) => log.loggedAt?.slice(0, 10) === date);
     const meals = dayItems.map((item) => ({
+      dailyPlanId: item.id,
       time: item.time || '',
       foodType: item.itemName || '',
       portionSize: item.quantityInGrams == null ? '' : `${item.quantityInGrams}g`,
-      completed: dayLogs.some((log) => log.dailyPlanId === item.id && log.status === 'COMPLETED'),
+      completed: findFeedingLogForItem(item, dayItems, dayLogs)?.status === 'COMPLETED',
     }));
     return {
       date,

@@ -79,6 +79,9 @@ const errorText = (error: unknown) => {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 };
 
+const isForbidden = (error: unknown) =>
+  isAxiosError(error) && error.response?.status === 403;
+
 function localDateTime(value?: string) {
   if (!value) return 'Not scheduled';
   const date = new Date(value);
@@ -275,6 +278,9 @@ function ComposeForm({
   const [recipientName, setRecipientName] = useState(initial?.recipientName ?? '');
   const [email, setEmail] = useState(initial?.recipientEmail ?? '');
   const [phone, setPhone] = useState(initial?.recipientPhone ?? '');
+  const [whatsapp, setWhatsapp] = useState(
+    initial?.channels?.includes('WHATSAPP') ? initial.recipientPhone ?? '' : ''
+  );
   const [petName, setPetName] = useState(initial?.petName ?? '');
   const [emailSubject, setEmailSubject] = useState(initial?.subject ?? '');
   const [channels, setChannels] = useState<MessagingChannel[]>(initial?.channels ?? []);
@@ -340,6 +346,10 @@ function ComposeForm({
     setRecipientName(owner.name);
     setEmail(owner.email ?? '');
     setPhone(owner.phone ?? '');
+    setWhatsapp(
+      [owner.whatsappCountryCode || '', owner.whatsappNumber || ''].filter(Boolean).join('')
+        || owner.phone || ''
+    );
     setOwnerPets(owner.pets ?? []);
     setPetName(owner.pets?.[0]?.name ?? '');
     setOwnerSuggestions([]);
@@ -350,7 +360,8 @@ function ComposeForm({
     if (!recipientName.trim()) return 'Enter a recipient name.';
     if (!channels.length) return 'Choose at least one channel.';
     if (channels.includes('EMAIL') && !email.trim()) return 'Enter an email address for Email delivery.';
-    if (channels.some((channel) => channel !== 'EMAIL') && !phone.trim()) return 'Enter a phone number for SMS or WhatsApp delivery.';
+    if (channels.includes('SMS') && !phone.trim()) return 'Enter a phone number for SMS delivery.';
+    if (channels.includes('WHATSAPP') && !whatsapp.trim()) return 'Enter a WhatsApp number for WhatsApp delivery.';
     if (channels.includes('EMAIL') && !emailContent.trim()) return 'Write the Email message content.';
     if (channels.includes('EMAIL') && !emailSubject.trim()) return 'Enter an Email subject.';
     for (const channel of channels.filter((item) => item !== 'EMAIL')) {
@@ -371,7 +382,12 @@ function ComposeForm({
       return;
     }
     await onSubmit({
-      recipient: { name: recipientName.trim(), ...(email.trim() ? { email: email.trim() } : {}), ...(phone.trim() ? { phone: phone.trim() } : {}) },
+      recipient: {
+        name: recipientName.trim(),
+        ...(email.trim() ? { email: email.trim() } : {}),
+        ...(phone.trim() ? { phone: phone.trim() } : {}),
+        ...(whatsapp.trim() ? { whatsapp: whatsapp.trim() } : {}),
+      },
       ...(petName.trim() ? { petName: petName.trim() } : {}),
       channels,
       ...(channels.includes('EMAIL') ? { emailContent: emailContent.trim() } : {}),
@@ -402,7 +418,13 @@ function ComposeForm({
               {ownerSuggestions.map((owner) => (
                 <button key={owner.ownerUuid} type="button" onClick={() => selectOwner(owner)} className="block w-full px-3 py-2 text-left hover:bg-muted">
                   <span className="block text-sm">{owner.name}</span>
-                  <span className="text-xs text-muted-foreground">{[owner.email, owner.phone].filter(Boolean).join(' · ')}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {[
+                      owner.email,
+                      owner.phone && `Phone: ${owner.phone}`,
+                      (owner.whatsappNumber || '') && `WhatsApp: ${owner.whatsappCountryCode || ''}${owner.whatsappNumber}`,
+                    ].filter(Boolean).join(' · ')}
+                  </span>
                 </button>
               ))}
             </div>
@@ -424,8 +446,13 @@ function ComposeForm({
           <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} className="w-full rounded-md border bg-background px-3 py-2" placeholder="owner@example.com" />
         </label>
         <label className="space-y-1 text-sm">
-          <span className="font-medium">Phone</span>
+          <span className="font-medium">Phone / SMS</span>
           <input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} className="w-full rounded-md border bg-background px-3 py-2" placeholder="+91…" />
+        </label>
+        <label className="space-y-1 text-sm">
+          <span className="font-medium">WhatsApp number</span>
+          <input type="tel" value={whatsapp} onChange={(event) => setWhatsapp(event.target.value)} className="w-full rounded-md border bg-background px-3 py-2" placeholder="+91…" />
+          <span className="block text-xs text-muted-foreground">Used for WhatsApp messages only.</span>
         </label>
       </div>
       <fieldset>
@@ -556,25 +583,41 @@ export default function MessagingPage() {
     : null, [clinicUuid, messagingAvailable]);
   const scopeKey = scope?.kind === 'clinic' ? scope.clinicUuid : 'doctor';
   const canAdminister = doctorMode || hasRole(user?.roles, ROLES.CLINIC_ADMIN);
-  const canPurchaseCredits = hasRole(user?.roles, ROLES.CLINIC_ADMIN);
   const [tab, setTab] = useState<Tab>('overview');
   const [selectedChannel, setSelectedChannel] = useState<MessagingChannel | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
   const [editingUuid, setEditingUuid] = useState<string | null>(null);
+  const [messagePageNumber, setMessagePageNumber] = useState(0);
+  const [creditPageNumber, setCreditPageNumber] = useState(0);
+  const [messagingAccessDenied, setMessagingAccessDenied] = useState(false);
+
+  useEffect(() => {
+    setMessagingAccessDenied(false);
+  }, [scopeKey]);
+
+  useEffect(() => {
+    setMessagePageNumber(0);
+  }, [tab, selectedChannel, scopeKey]);
 
   const overviewQuery = useQuery({
     queryKey: ['messaging-overview', scopeKey],
     queryFn: () => fetchMessagingOverview(scope!),
     enabled: Boolean(scope),
   });
+  const canPurchaseCredits = scope?.kind === 'clinic' && Boolean(overviewQuery.data);
   const messagesQuery = useQuery({
-    queryKey: ['messaging-messages', scopeKey],
-    queryFn: () => fetchMessagingMessages(scope!),
+    queryKey: ['messaging-messages', scopeKey, tab, selectedChannel, messagePageNumber],
+    queryFn: () => fetchMessagingMessages(scope!, {
+      pageNumber: messagePageNumber,
+      pageSize: 20,
+      view: tab === 'upcoming' ? 'upcoming' : tab === 'history' ? 'history' : 'all',
+      ...(selectedChannel && selectedChannel !== 'EMAIL' ? { channel: selectedChannel } : {}),
+    }),
     enabled: Boolean(scope),
   });
   const creditsQuery = useQuery({
-    queryKey: ['messaging-credits', scopeKey],
-    queryFn: () => fetchMessagingCredits(scope!),
+    queryKey: ['messaging-credits', scopeKey, tab === 'credits' ? creditPageNumber : 0],
+    queryFn: () => fetchMessagingCredits(scope!, tab === 'credits' ? creditPageNumber : 0, 20),
     enabled: Boolean(scope) && (tab === 'credits' || (tab === 'overview' && selectedChannel !== null && selectedChannel !== 'EMAIL')),
   });
   const automationsQuery = useQuery({
@@ -679,7 +722,7 @@ export default function MessagingPage() {
     onError: (error) => toast.error(errorText(error)),
   });
 
-  const messages = messagesQuery.data ?? [];
+  const messages = messagesQuery.data?.models ?? [];
   const composeTemplates = (overviewQuery.data?.approvedTemplates ?? [])
     .filter((template) => !isComposeDocumentTemplate(template));
   const upcoming = messages.filter(isUpcoming).sort((a, b) => new Date(a.scheduledAt || 0).getTime() - new Date(b.scheduledAt || 0).getTime());
@@ -710,6 +753,26 @@ export default function MessagingPage() {
   const submitEdit = async (request: CreateMessagingRequest) => { await updateMutation.mutateAsync(request); };
   const editingMessage = editQuery.data;
   const dataLoading = clinicLoading || (Boolean(scope) && overviewQuery.isLoading && messagesQuery.isLoading);
+  const accessDenied = messagingAccessDenied
+    || isForbidden(overviewQuery.error)
+    || isForbidden(messagesQuery.error);
+
+  useEffect(() => {
+    if (accessDenied) {
+      setComposeOpen(false);
+      setEditingUuid(null);
+    }
+  }, [accessDenied]);
+
+  const retryMessagingAccess = async () => {
+    const [overviewResult, messagesResult] = await Promise.all([
+      overviewQuery.refetch(),
+      messagesQuery.refetch(),
+    ]);
+    if (!overviewResult.isError && !messagesResult.isError) {
+      setMessagingAccessDenied(false);
+    }
+  };
 
   if (!clinicLoading && isPersonalPractice) {
     return (
@@ -731,6 +794,41 @@ export default function MessagingPage() {
     );
   }
 
+  if (accessDenied) {
+    return (
+      <main className="mx-auto max-w-3xl space-y-5 p-4 md:p-6">
+        <header>
+          <p className="text-sm font-medium text-muted-foreground">{clinic?.name || 'Practice tools'}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Messaging</h1>
+        </header>
+        <section
+          role="alert"
+          className="flex items-start gap-4 rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"
+        >
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
+          <div className="space-y-3">
+            <div>
+              <h2 className="font-semibold">Messaging access required</h2>
+              <p className="mt-1 text-sm">
+                You don’t have access to this practice’s message templates or messaging yet. Confirm the correct
+                practice is selected, then ask its owner to enable your access under Practice Settings
+                {' > '}Message templates &amp; messaging.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void retryMessagingAccess()}
+              disabled={overviewQuery.isFetching || messagesQuery.isFetching}
+              className="rounded-md border border-amber-700/30 px-3 py-2 text-sm font-medium hover:bg-amber-100 disabled:opacity-50 dark:hover:bg-amber-900/40"
+            >
+              {overviewQuery.isFetching || messagesQuery.isFetching ? 'Checking access…' : 'Check again'}
+            </button>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -746,8 +844,8 @@ export default function MessagingPage() {
               {overviewQuery.data.globallyPaused ? 'Resume all' : 'Pause all'}
             </button>
           )}
-          <button type="button" onClick={() => { setEditingUuid(null); setSelectedChannel(null); setComposeOpen(true); setTab('overview'); }}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
+          <button type="button" disabled={dataLoading} onClick={() => { setEditingUuid(null); setSelectedChannel(null); setComposeOpen(true); setTab('overview'); }}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
             <Plus className="h-4 w-4" /> Compose
           </button>
         </div>
@@ -825,22 +923,32 @@ export default function MessagingPage() {
                   {selectedChannel === 'EMAIL' ? (
                     <ClinicEmailUsagePage embedded />
                   ) : (
-                    <ChannelDetails
-                      channel={selectedChannel}
-                      messages={messages.filter((message) => message.channels.includes(selectedChannel))}
-                      templates={composeTemplates.filter((template) => template.channel === selectedChannel)}
-                      templatesLoading={overviewQuery.isLoading}
-                      templatesUnavailable={!overviewQuery.data}
-                      credits={creditsQuery.data}
-                      loadingMessages={messagesQuery.isLoading}
-                      loadingCredits={creditsQuery.isLoading}
-                      creditsError={creditsQuery.isError ? errorText(creditsQuery.error) : null}
-                      onRetryCredits={() => void creditsQuery.refetch()}
-                      canManage={canAdminister || hasRole(user?.roles, ROLES.CLINIC_STAFF)}
-                      actionBusy={actionMutation.isPending}
-                      onEdit={(message) => { setComposeOpen(false); setSelectedChannel(null); setEditingUuid(message.uuid); }}
-                      onAction={handleAction}
-                    />
+                    <>
+                      <ChannelDetails
+                        channel={selectedChannel}
+                        messages={messages.filter((message) => message.channels.includes(selectedChannel))}
+                        templates={composeTemplates.filter((template) => template.channel === selectedChannel)}
+                        templatesLoading={overviewQuery.isLoading}
+                        templatesUnavailable={!overviewQuery.data}
+                        credits={creditsQuery.data}
+                        loadingMessages={messagesQuery.isLoading}
+                        loadingCredits={creditsQuery.isLoading}
+                        creditsError={creditsQuery.isError ? errorText(creditsQuery.error) : null}
+                        onRetryCredits={() => void creditsQuery.refetch()}
+                        canManage={canAdminister || hasRole(user?.roles, ROLES.CLINIC_STAFF)}
+                        actionBusy={actionMutation.isPending}
+                        onEdit={(message) => { setComposeOpen(false); setSelectedChannel(null); setEditingUuid(message.uuid); }}
+                        onAction={handleAction}
+                      />
+                      <MessagePager
+                        pageNumber={messagesQuery.data?.pageNumber ?? messagePageNumber}
+                        totalPages={messagesQuery.data?.totalPages ?? 0}
+                        totalElements={messagesQuery.data?.totalElements ?? 0}
+                        loading={messagesQuery.isFetching}
+                        onPrevious={() => setMessagePageNumber((page) => Math.max(0, page - 1))}
+                        onNext={() => setMessagePageNumber((page) => page + 1)}
+                      />
+                    </>
                   )}
                 </div>
               ) : (
@@ -916,6 +1024,14 @@ export default function MessagingPage() {
                     onEdit={() => { setComposeOpen(false); setEditingUuid(message.uuid); }}
                     onAction={(action) => handleAction(message, action)} />
                 ))}</div> : <Empty>No upcoming messages.</Empty>}
+              <MessagePager
+                pageNumber={messagesQuery.data?.pageNumber ?? messagePageNumber}
+                totalPages={messagesQuery.data?.totalPages ?? 0}
+                totalElements={messagesQuery.data?.totalElements ?? 0}
+                loading={messagesQuery.isFetching}
+                onPrevious={() => setMessagePageNumber((page) => Math.max(0, page - 1))}
+                onNext={() => setMessagePageNumber((page) => page + 1)}
+              />
             </Panel>
           )}
 
@@ -927,6 +1043,14 @@ export default function MessagingPage() {
                     onEdit={() => { setComposeOpen(false); setEditingUuid(message.uuid); }}
                     onAction={(action) => handleAction(message, action)} />
                 ))}</div> : <Empty>No message history yet.</Empty>}
+              <MessagePager
+                pageNumber={messagesQuery.data?.pageNumber ?? messagePageNumber}
+                totalPages={messagesQuery.data?.totalPages ?? 0}
+                totalElements={messagesQuery.data?.totalElements ?? 0}
+                loading={messagesQuery.isFetching}
+                onPrevious={() => setMessagePageNumber((page) => Math.max(0, page - 1))}
+                onNext={() => setMessagePageNumber((page) => page + 1)}
+              />
             </Panel>
           )}
 
@@ -939,6 +1063,8 @@ export default function MessagingPage() {
               onPurchase={(bundleId) => purchaseMutation.mutate(bundleId)}
               purchasing={purchaseMutation.isPending}
               canPurchase={canPurchaseCredits}
+              onPrevious={() => setCreditPageNumber((page) => Math.max(0, page - 1))}
+              onNext={() => setCreditPageNumber((page) => page + 1)}
             />
           )}
 
@@ -1075,6 +1201,8 @@ function CreditsPanel({
   onPurchase,
   purchasing,
   canPurchase,
+  onPrevious,
+  onNext,
 }: {
   loading: boolean;
   error: string | null;
@@ -1083,6 +1211,8 @@ function CreditsPanel({
   onPurchase: (bundleId: string) => void;
   purchasing: boolean;
   canPurchase: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
 }) {
   if (loading) return <div className="rounded-lg border p-8 text-sm text-muted-foreground">Loading credits…</div>;
   if (error) return <Notice>{error} <button type="button" className="ml-2 underline" onClick={onRetry}>Try again</button></Notice>;
@@ -1099,7 +1229,7 @@ function CreditsPanel({
         ))}
       </div>
       <Panel title="Buy credits" description="Choose a credit pack. Prices and order amount come from Kittyp.">
-        {!canPurchase && <Notice kind="info">Only a doctor or practice admin can buy credits.</Notice>}
+        {!canPurchase && <Notice kind="info">Messaging access is required to buy credits. Any authorized staff member or doctor can purchase packs for this practice.</Notice>}
         {!credits.purchaseOptions.length ? <Empty>No credit packs are available.</Empty> : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {credits.purchaseOptions.map((bundle) => <div key={bundle.id} className="rounded-lg border p-4">
@@ -1120,7 +1250,51 @@ function CreditsPanel({
             <tbody>{credits.transactions.map((transaction) => <tr key={transaction.uuid} className="border-b last:border-0"><td className="py-3">{localDateTime(transaction.createdAt)}</td><td className="py-3">{CHANNEL_LABEL[transaction.channel]}</td><td className="py-3">{transaction.description}</td><td className="py-3">{transaction.credits > 0 ? '+' : ''}{transaction.credits}</td></tr>)}</tbody>
           </table>
         </div>}
+        <MessagePager
+          pageNumber={credits.pageNumber}
+          totalPages={credits.totalPages}
+          totalElements={credits.totalElements}
+          loading={loading}
+          onPrevious={onPrevious}
+          onNext={onNext}
+          noun="credit transactions"
+        />
       </Panel>
+    </div>
+  );
+}
+
+function MessagePager({
+  pageNumber,
+  totalPages,
+  totalElements,
+  loading,
+  onPrevious,
+  onNext,
+  noun = 'messages',
+}: {
+  pageNumber: number;
+  totalPages: number;
+  totalElements: number;
+  loading: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
+  noun?: string;
+}) {
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+      <span className="text-sm text-muted-foreground">{totalElements.toLocaleString()} {noun}</span>
+      <div className="flex items-center gap-2">
+        <button type="button" disabled={loading || pageNumber === 0}
+          onClick={onPrevious} className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50">
+          Previous
+        </button>
+        <span className="text-sm">{totalPages === 0 ? 0 : pageNumber + 1} / {totalPages}</span>
+        <button type="button" disabled={loading || pageNumber + 1 >= totalPages}
+          onClick={onNext} className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50">
+          Next
+        </button>
+      </div>
     </div>
   );
 }

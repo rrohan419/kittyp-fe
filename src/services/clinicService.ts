@@ -51,6 +51,7 @@ export interface ClinicDoctorModel {
   clinicUuid?: string | null;
   canEditInventory?: boolean;
   clinicOwner?: boolean;
+  canUseMessaging?: boolean;
 }
 
 export interface ClinicDoctorPatientModel {
@@ -124,6 +125,8 @@ export interface OwnerSummaryModel {
   address?: string;
   linked?: boolean;
   linkedUserUuid?: string;
+  /** Invoice-specific destination; preferred over the display phone when present. */
+  whatsappNumber?: string;
 }
 
 export interface PatientPetModel {
@@ -855,6 +858,7 @@ export interface StaffMemberModel {
   joinedAt?: string | null;
   enabled: boolean;
   canEditInventory?: boolean;
+  canUseMessaging?: boolean;
 }
 
 export async function inviteStaff(
@@ -888,6 +892,30 @@ export async function updateDoctorInventoryAccess(
   const res = await axiosInstance.patch<ApiSuccessResponse<ClinicDoctorModel>>(
     `/clinic/${clinicUuid}/doctors/${doctorUuid}/inventory`,
     { canEditInventory }
+  );
+  return res.data.data;
+}
+
+export async function updateStaffMessagingAccess(
+  clinicUuid: string,
+  userUuid: string,
+  canUseMessaging: boolean
+): Promise<StaffMemberModel> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<StaffMemberModel>>(
+    `/clinic/${clinicUuid}/staff/${userUuid}/messaging`,
+    { canUseMessaging }
+  );
+  return res.data.data;
+}
+
+export async function updateDoctorMessagingAccess(
+  clinicUuid: string,
+  doctorUuid: string,
+  canUseMessaging: boolean
+): Promise<ClinicDoctorModel> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<ClinicDoctorModel>>(
+    `/clinic/${clinicUuid}/doctors/${doctorUuid}/messaging`,
+    { canUseMessaging }
   );
   return res.data.data;
 }

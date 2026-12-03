@@ -77,6 +77,7 @@ export interface MessagingRecipient {
   name: string;
   email?: string;
   phone?: string;
+  whatsapp?: string;
 }
 
 export interface CreateMessagingRequest {
@@ -126,6 +127,22 @@ export interface MessagingCredits {
   usedThisPeriod: Partial<Record<MessagingChannel, number>>;
   transactions: MessagingCreditTransaction[];
   purchaseOptions: MessagingCreditBundle[];
+  wallets?: unknown[];
+  ledger?: MessagingCreditTransaction[];
+  pageNumber: number;
+  pageSize: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface MessagingPage<T> {
+  models: T[];
+  pageNumber: number;
+  pageSize: number;
+  totalElements: number;
+  totalPages: number;
+  isFirst: boolean;
+  isLast: boolean;
 }
 
 export interface MessagingPurchaseOrder {
@@ -205,6 +222,7 @@ function createRequestBody(request: CreateMessagingRequest) {
     recipientName: request.recipient.name,
     recipientEmail: request.recipient.email,
     recipientPhone: request.recipient.phone,
+    recipientWhatsapp: request.recipient.whatsapp,
     petName: request.petName,
     channels: request.channels,
     templateIds: request.templateIds,
@@ -221,11 +239,17 @@ export async function fetchMessagingOverview(scope: Parameters<typeof root>[0]) 
   );
 }
 
-export async function fetchMessagingMessages(scope: Parameters<typeof root>[0]) {
-  const response = envelope<BackendMessage[]>(
-    (await axiosInstance.get<ApiSuccessResponse<BackendMessage[]>>(`${root(scope)}/messages`)).data
+export async function fetchMessagingMessages(
+  scope: Parameters<typeof root>[0],
+  params: { pageNumber?: number; pageSize?: number; view?: 'all' | 'history' | 'upcoming'; channel?: MessagingChannel } = {}
+) {
+  const response = envelope<MessagingPage<BackendMessage>>(
+    (await axiosInstance.get<ApiSuccessResponse<MessagingPage<BackendMessage>>>(
+      `${root(scope)}/messages`,
+      { params: { pageNumber: params.pageNumber ?? 0, pageSize: params.pageSize ?? 20, ...params } }
+    )).data
   );
-  return response.map(messageFromApi);
+  return { ...response, models: response.models.map(messageFromApi) } satisfies MessagingPage<MessagingMessage>;
 }
 
 export async function fetchMessagingMessage(
@@ -266,6 +290,7 @@ export async function updateMessagingMessage(
         recipientName: request.recipient?.name,
         recipientEmail: request.recipient?.email,
         recipientPhone: request.recipient?.phone,
+        recipientWhatsapp: request.recipient?.whatsapp,
         petName: request.petName,
         templateId: request.templateIds?.[channel],
         templateVariables: request.templateVariables,
@@ -323,30 +348,47 @@ export async function saveMessagingAutomations(
   );
 }
 
-export async function fetchMessagingCredits(scope: Parameters<typeof root>[0]) {
+export async function fetchMessagingCredits(
+  scope: Parameters<typeof root>[0],
+  pageNumber = 0,
+  pageSize = 20
+) {
   const raw = envelope<{
     balance: Partial<Record<MessagingChannel, number>>;
     usedThisPeriod: Partial<Record<MessagingChannel, number>>;
     transactions: Array<{ channel: MessagingChannel; entryType: string; creditDelta: number; referenceId?: string; createdAt: string }>;
+    ledger: Array<{ channel: MessagingChannel; entryType: string; creditDelta: number; referenceId?: string; createdAt: string }>;
     purchaseOptions: Array<{ bundleId: string; channel: MessagingChannel; credits: number; totalAmount: number; currency: string }>;
+    wallets?: unknown[];
+    pageNumber: number;
+    pageSize: number;
+    totalElements: number;
+    totalPages: number;
   }>((await axiosInstance.get<ApiSuccessResponse<{
     balance: Partial<Record<MessagingChannel, number>>;
     usedThisPeriod: Partial<Record<MessagingChannel, number>>;
     transactions: Array<{ channel: MessagingChannel; entryType: string; creditDelta: number; referenceId?: string; createdAt: string }>;
+    ledger: Array<{ channel: MessagingChannel; entryType: string; creditDelta: number; referenceId?: string; createdAt: string }>;
     purchaseOptions: Array<{ bundleId: string; channel: MessagingChannel; credits: number; totalAmount: number; currency: string }>;
-  }>>(`${root(scope)}/credits`)).data);
+    wallets?: unknown[];
+    pageNumber: number;
+    pageSize: number;
+    totalElements: number;
+    totalPages: number;
+  }>>(`${root(scope)}/credits`, { params: { pageNumber, pageSize } })).data);
+  const transactions = raw.transactions.map((transaction, index) => ({
+    uuid: `${transaction.channel}-${transaction.entryType}-${transaction.createdAt}-${index}`,
+    channel: transaction.channel,
+    type: transaction.entryType,
+    description: transaction.entryType.replaceAll('_', ' '),
+    credits: transaction.creditDelta,
+    createdAt: transaction.createdAt,
+    referenceId: transaction.referenceId,
+  }));
   return {
     balance: raw.balance,
     usedThisPeriod: raw.usedThisPeriod,
-    transactions: raw.transactions.map((transaction, index) => ({
-      uuid: `${transaction.channel}-${transaction.entryType}-${transaction.createdAt}-${index}`,
-      channel: transaction.channel,
-      type: transaction.entryType,
-      description: transaction.entryType.replaceAll('_', ' '),
-      credits: transaction.creditDelta,
-      createdAt: transaction.createdAt,
-      referenceId: transaction.referenceId,
-    })),
+    transactions,
     purchaseOptions: raw.purchaseOptions.map((option) => ({
       id: option.bundleId,
       channel: option.channel,
@@ -355,7 +397,45 @@ export async function fetchMessagingCredits(scope: Parameters<typeof root>[0]) {
       amount: option.totalAmount,
       currency: option.currency,
     })),
+    wallets: raw.wallets,
+    ledger: transactions,
+    pageNumber: raw.pageNumber ?? 0,
+    pageSize: raw.pageSize ?? pageSize,
+    totalElements: raw.totalElements ?? transactions.length,
+    totalPages: raw.totalPages ?? (transactions.length ? 1 : 0),
   };
+}
+
+export async function fetchClinicCommunications(
+  clinicUuid: string,
+  pageNumber = 0,
+  pageSize = 20
+) {
+  return envelope<MessagingPage<{
+    id: string;
+    source: string;
+    channel: MessagingChannel;
+    status: string;
+    recipient: string;
+    subject?: string;
+    type: string;
+    providerReference?: string;
+    failureCode?: string;
+    createdAt: string;
+  }>>((await axiosInstance.get<ApiSuccessResponse<MessagingPage<{
+    id: string;
+    source: string;
+    channel: MessagingChannel;
+    status: string;
+    recipient: string;
+    subject?: string;
+    type: string;
+    providerReference?: string;
+    failureCode?: string;
+    createdAt: string;
+  }>>>(`/clinic/${encodeURIComponent(clinicUuid)}/messaging/communications`, {
+    params: { pageNumber, pageSize },
+  })).data);
 }
 
 export async function createMessagingCreditPurchase(

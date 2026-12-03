@@ -124,6 +124,7 @@ export default function DoctorInvoices() {
       if (pet?.species) setPetSpecies((prev) => prev || pet.species || '');
       if (pet?.weight) setPetWeight((prev) => prev || formatPetWeight(pet.weight));
       if (owner?.name) setOwnerName((prev) => prev || owner.name);
+      if (owner?.whatsappNumber) setOwnerPhone(owner.whatsappNumber);
       if (owner?.phone) setOwnerPhone((prev) => prev || owner.phone || '');
       if (owner?.email) setOwnerEmail((prev) => prev || owner.email || '');
       if (pet?.ownerName) setOwnerName((prev) => prev || pet.ownerName);
