@@ -72,6 +72,7 @@
     "embla-carousel-react": "^8.3.0",
     "firebase": "^12.3.0",
     "framer-motion": "^12.6.3",
+    "heic2any": "^0.0.4",
     "input-otp": "^1.2.4",
     "lowlight": "^3.3.0",
     "lucide-react": "^0.462.0",

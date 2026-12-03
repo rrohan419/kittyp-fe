@@ -468,6 +468,7 @@ export default function ClinicPatientDashboard() {
                     uuid: openVisitForRx.uuid,
                     doctorName: openVisitForRx.doctorName,
                     date: openVisitForRx.startedAt || openVisitForRx.createdAt,
+                    prescriptionPhotos: openVisitForRx.prescriptionPhotos,
                   }
                   : null
               }

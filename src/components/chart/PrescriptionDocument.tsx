@@ -87,9 +87,36 @@ export function PrescriptionDocument({ open, onOpenChange, pet, record }: Prescr
                   </Badge>
                 ) : null}
               </div>
-              <p className="text-sm text-foreground whitespace-pre-wrap leading-relaxed min-h-[3rem]">
-                {record.plan.trim() || 'No prescription written yet.'}
-              </p>
+              {record.plan.trim() ? (
+                <p className="text-sm text-foreground whitespace-pre-wrap leading-relaxed min-h-[3rem]">
+                  {record.plan}
+                </p>
+              ) : null}
+              {record.photos.length ? (
+                <div className="mt-3 space-y-3">
+                  {record.photos.map((photo) => (
+                    <a
+                      key={photo.uuid}
+                      href={photo.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block overflow-hidden rounded-lg border bg-background"
+                    >
+                      <img
+                        src={photo.url}
+                        alt={`Prescription page ${photo.pageNumber}`}
+                        className="w-full h-auto"
+                      />
+                      <p className="border-t px-3 py-2 text-xs text-muted-foreground">
+                        Page {photo.pageNumber} · Open full size
+                      </p>
+                    </a>
+                  ))}
+                </div>
+              ) : null}
+              {!record.plan.trim() && !record.photos.length ? (
+                <p className="text-sm text-muted-foreground">No prescription written yet.</p>
+              ) : null}
             </div>
           </article>
         ) : null}

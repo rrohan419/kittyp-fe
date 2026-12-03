@@ -1276,6 +1276,18 @@ export interface VisitChartModel {
   internalNotes?: string | null;
 }
 
+export interface VisitPrescriptionPhotoModel {
+  uuid: string;
+  pageNumber: number;
+  originalFileName?: string;
+  contentType: string;
+  storedSizeBytes: number;
+  width?: number;
+  height?: number;
+  url: string;
+  createdAt?: string;
+}
+
 export interface ClinicVisitModel {
   uuid: string;
   clinicUuid: string;
@@ -1305,6 +1317,7 @@ export interface ClinicVisitModel {
   healthEventUuid?: string;
   parentRating?: number | null;
   bookingUuid?: string | null;
+  prescriptionPhotos?: VisitPrescriptionPhotoModel[];
 }
 
 export async function fetchClinicVisits(

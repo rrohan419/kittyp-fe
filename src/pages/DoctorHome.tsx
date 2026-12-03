@@ -1220,6 +1220,7 @@ export default function DoctorHome() {
                       uuid: chartVisit.uuid,
                       doctorName: chartVisit.doctorName,
                       date: chartVisit.startedAt || chartVisit.createdAt,
+                      prescriptionPhotos: chartVisit.prescriptionPhotos,
                     }
                   : null
               }

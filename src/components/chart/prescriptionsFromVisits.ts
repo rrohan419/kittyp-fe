@@ -1,4 +1,5 @@
 import { temperatureUnit, type TemperatureUnit } from './temperature.ts';
+import type { VisitPrescriptionPhotoModel } from '@/services/clinicService';
 
 export type VisitPrescriptionSource = {
   uuid: string;
@@ -6,6 +7,7 @@ export type VisitPrescriptionSource = {
   startedAt?: string | null;
   createdAt?: string | null;
   doctorName?: string | null;
+  prescriptionPhotos?: VisitPrescriptionPhotoModel[];
   chart?: {
     plan?: string | null;
     examinationNotes?: string | null;
@@ -22,6 +24,7 @@ export type PrescriptionHistoryItem = {
   date: string | null;
   doctorName: string | null;
   plan: string;
+  photos: VisitPrescriptionPhotoModel[];
 };
 
 export type VitalHistoryItem = {
@@ -63,13 +66,15 @@ export function prescriptionsFromVisits(
   for (const visit of visits) {
     if (excludeVisitUuid && visit.uuid === excludeVisitUuid) continue;
     const plan = visit.chart?.plan?.trim() ?? '';
-    if (!plan) continue;
+    const photos = visit.prescriptionPhotos ?? [];
+    if (!plan && photos.length === 0) continue;
     rows.push({
       visitUuid: visit.uuid,
       bookingId: visit.uuid,
       date: visitRecordDate(visit),
       doctorName: visit.doctorName ?? null,
       plan,
+      photos,
     });
   }
   return sortByDateDesc(rows);

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Camera, ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,7 +39,12 @@ import {
   type VisitUrgency,
 } from '@/services/clinicService';
 import { PetNameType } from '@/components/ui/PetNameType';
-import { createPrescriptionFirst, type PrescriptionFirstPayload } from '@/services/visitService';
+import {
+  createPrescriptionFirst,
+  uploadVisitPrescriptionPhotos,
+  type PrescriptionFirstPayload,
+} from '@/services/visitService';
+import { preparePrescriptionPhoto } from '@/utils/prescriptionPhoto';
 import { TemperatureField } from './TemperatureField';
 import { isValidTemperature, temperatureToCelsius, type TemperatureUnit } from './temperature';
 import {
@@ -77,6 +82,16 @@ const EMPTY_FORM = {
   nextVisitNotes: '',
 };
 
+function PrescriptionPhotoPreview({ file }: { file: File }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    const next = URL.createObjectURL(file);
+    setSrc(next);
+    return () => URL.revokeObjectURL(next);
+  }, [file]);
+  return <img src={src} alt="Prescription page" className="h-24 w-full object-cover" />;
+}
+
 export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCreated }: Props) {
   const [mode, setMode] = useState<'existing' | 'new'>('existing');
   const [searchScope, setSearchScope] = useState<'local' | 'global'>('local');
@@ -87,6 +102,11 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
   const [form, setForm] = useState(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
+  const [prescriptionPhotos, setPrescriptionPhotos] = useState<File[]>([]);
+  const [createdVisit, setCreatedVisit] = useState<ClinicVisitModel | null>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const galleryInput = useRef<HTMLInputElement>(null);
   const [conflict, setConflict] = useState(false);
   const [attachUser, setAttachUser] = useState<PlatformUserSearchModel | null>(null);
   const [attachCode, setAttachCode] = useState('');
@@ -125,7 +145,35 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
     setAttachedOwnerUuid('');
     setConsentPet(null);
     setConsentCode('');
+    setPrescriptionPhotos([]);
+    setCreatedVisit(null);
   }, [open]);
+
+  const addPhotos = async (files: File[]) => {
+    if (!files.length) return;
+    if (prescriptionPhotos.length + files.length > 5) {
+      toast.error('A prescription can have at most 5 photos');
+      return;
+    }
+    setPreparingPhotos(true);
+    try {
+      const prepared: File[] = [];
+      for (const file of files) prepared.push(await preparePrescriptionPhoto(file));
+      setPrescriptionPhotos((current) => [...current, ...prepared]);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not prepare prescription photo');
+    } finally {
+      setPreparingPhotos(false);
+      if (cameraInput.current) cameraInput.current.value = '';
+      if (galleryInput.current) galleryInput.current.value = '';
+    }
+  };
+
+  const uploadPendingPhotos = async (visit: ClinicVisitModel) => {
+    if (!prescriptionPhotos.length) return visit;
+    const photos = await uploadVisitPrescriptionPhotos(visit.uuid, prescriptionPhotos);
+    return { ...visit, prescriptionPhotos: photos };
+  };
 
   const selectPet = async (pet: ClinicPetListModel) => {
     try {
@@ -261,7 +309,9 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
   };
 
   const save = async (confirmNewConsultation: boolean) => {
-    if (!form.plan.trim()) return toast.error('Add a prescription before saving');
+    if (!form.plan.trim() && !prescriptionPhotos.length) {
+      return toast.error('Add prescription text or at least one photo');
+    }
     if (mode === 'existing' && !petUuid) return toast.error('Select a pet');
     if (form.weightKg.trim() && (!Number.isFinite(Number(form.weightKg)) || Number(form.weightKg) <= 0)) {
       return toast.error('Enter a valid weight greater than zero');
@@ -291,12 +341,13 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
     const payload: PrescriptionFirstPayload = {
       clinicUuid,
       confirmNewConsultation,
+      prescriptionPhotoPending: prescriptionPhotos.length > 0,
       reasonForVisit: form.reason.trim() || undefined,
       urgency: form.urgency,
       chart: {
         examinationNotes: form.examinationNotes || undefined,
         assessment: form.assessment || undefined,
-        plan: form.plan.trim(),
+        plan: form.plan.trim() || undefined,
         nextVisitNotes: form.nextVisitNotes || undefined,
         vitals: Object.keys(vitals).length ? vitals : undefined,
       },
@@ -321,10 +372,12 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
 
     setSaving(true);
     try {
-      const visit = await createPrescriptionFirst(payload);
+      const visit = createdVisit ?? await createPrescriptionFirst(payload);
+      setCreatedVisit(visit);
+      const completedVisit = await uploadPendingPhotos(visit);
       setConflict(false);
       onOpenChange(false);
-      onCreated(visit);
+      onCreated(completedVisit);
     } catch (err: unknown) {
       const ax = err as { response?: { status?: number; data?: unknown }; message?: string };
       if (ax.response?.status === 409) {
@@ -337,7 +390,12 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
             : ax.response?.data
               ? JSON.stringify(ax.response.data)
               : ax.message || '';
-        toast.error(parseApiErrorMessage(raw, 'Failed to save prescription'));
+        toast.error(parseApiErrorMessage(
+          raw,
+          createdVisit
+            ? 'Prescription saved, but photo upload failed. Retry the upload.'
+            : 'Failed to save prescription'
+        ));
       }
     } finally {
       setSaving(false);
@@ -654,6 +712,88 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
           {field('rx-exam', 'Examination / symptoms', 'examinationNotes', true)}
           {field('rx-assessment', 'Diagnosis', 'assessment', true)}
           {field('rx-plan', 'Prescription (medicines, dose, duration)', 'plan', true)}
+          <div className="space-y-3 rounded-lg border border-dashed p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium">Prescription photos</p>
+                <p className="text-xs text-muted-foreground">Camera or gallery · JPEG · up to 5 pages</p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={saving || preparingPhotos || prescriptionPhotos.length >= 5}
+                  onClick={() => cameraInput.current?.click()}
+                >
+                  <Camera className="h-4 w-4 mr-1.5" />
+                  Take photo
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={saving || preparingPhotos || prescriptionPhotos.length >= 5}
+                  onClick={() => galleryInput.current?.click()}
+                >
+                  <ImagePlus className="h-4 w-4 mr-1.5" />
+                  Choose
+                </Button>
+              </div>
+            </div>
+            <input
+              ref={cameraInput}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(event) => void addPhotos(Array.from(event.target.files ?? []))}
+            />
+            <input
+              ref={galleryInput}
+              type="file"
+              accept="image/*,.heic,.heif"
+              multiple
+              className="hidden"
+              onChange={(event) => void addPhotos(Array.from(event.target.files ?? []))}
+            />
+            {preparingPhotos ? (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Converting and compressing photos…
+              </p>
+            ) : null}
+            {prescriptionPhotos.length ? (
+              <div className="grid grid-cols-3 gap-2">
+                {prescriptionPhotos.map((photo, index) => (
+                  <div key={`${photo.name}-${photo.lastModified}-${index}`} className="relative overflow-hidden rounded-md border bg-muted">
+                    <PrescriptionPhotoPreview file={photo} />
+                    <span className="absolute bottom-1 left-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white">
+                      Page {index + 1}
+                    </span>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="destructive"
+                      className="absolute right-1 top-1 h-7 w-7"
+                      disabled={saving || preparingPhotos}
+                      aria-label={`Remove prescription page ${index + 1}`}
+                      onClick={() => setPrescriptionPhotos((current) =>
+                        current.filter((_, photoIndex) => photoIndex !== index)
+                      )}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {createdVisit ? (
+              <p className="text-xs text-amber-700">
+                The visit was saved, but its photos still need to be uploaded. Retry below.
+              </p>
+            ) : null}
+          </div>
           {field('rx-followup', 'Follow-up', 'nextVisitNotes', true)}
 
           {conflict ? (
@@ -670,9 +810,9 @@ export function PrescriptionFirstDialog({ open, onOpenChange, clinicUuid, onCrea
         </div>
 
         <DialogFooter>
-          <Button disabled={saving} onClick={() => void save(false)}>
+          <Button disabled={saving || preparingPhotos} onClick={() => void save(false)}>
             {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-            Save prescription
+            {createdVisit ? 'Retry photo upload' : 'Save prescription'}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -257,6 +257,29 @@ const resizedFile = await resizeImage(file, 800, 800, 0.8);
 - Admin vs user upload separation
 - Secure S3 storage
 
+## Visit Prescription Photos
+
+Prescription photos are uploaded against an existing visit, not through the
+generic public upload endpoint:
+
+```text
+POST /api/v1/doctor/visits/{visitUuid}/prescription-photos
+```
+
+The backend stores metadata in `visit_prescription_attachments` and private
+objects under:
+
+```text
+clinical/{clinicUuid}/{petUuid}/prescriptions/{year}/{month}/visit-{visitUuid}/{attachmentUuid}.jpg
+```
+
+The frontend accepts camera and photo-library images, converts Apple HEIC/HEIF
+photos to JPEG, resizes them to a maximum 2800-pixel longest edge, strips
+metadata through re-encoding, and targets at most 700 KB per page. The backend
+repeats validation and compression, then exposes 10-minute signed URLs in visit
+responses. A visit supports up to five prescription pages and remains editable
+only while its chart is editable.
+
 ## Best Practices
 
 1. **Always validate files** before upload
