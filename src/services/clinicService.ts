@@ -307,6 +307,7 @@ export interface HealthEventModel {
 
 export interface VaccineScheduleModel {
   id: number;
+  vaccineMasterId: number;
   vaccineName: string;
   dueDate: string;
   completed?: boolean;
@@ -1508,4 +1509,34 @@ export async function markClinicVaccineGiven(
     payload ?? {}
   );
   return res.data.data;
+}
+
+export async function updateClinicVaccine(
+  clinicUuid: string,
+  petUuid: string,
+  scheduleId: number,
+  payload: {
+    vaccineMasterId: number;
+    dueDate: string;
+    completed?: boolean;
+    completedDate?: string;
+    certificateUrl?: string;
+    removeCertificate?: boolean;
+  }
+): Promise<VaccineScheduleModel> {
+  const res = await axiosInstance.put<ApiSuccessResponse<VaccineScheduleModel>>(
+    `/clinic/${clinicUuid}/pets/${petUuid}/vaccines/${scheduleId}`,
+    payload
+  );
+  return res.data.data;
+}
+
+export async function deleteClinicVaccine(
+  clinicUuid: string,
+  petUuid: string,
+  scheduleId: number
+): Promise<void> {
+  await axiosInstance.delete(
+    `/clinic/${clinicUuid}/pets/${petUuid}/vaccines/${scheduleId}`
+  );
 }
