@@ -215,26 +215,34 @@ export function VaccinationsTab({
                   <p className="text-xs text-muted-foreground">
                     Due {v.dueDate ? format(parseISO(v.dueDate), 'MMM d, yyyy') : '—'}
                   </p>
+                  <p className="text-xs text-muted-foreground">
+                    {v.clinicName || 'Clinic unknown'}
+                    {v.clinicUuid !== clinicUuid ? ' · Read-only' : ''}
+                  </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant="outline">Due</Badge>
-                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => startEdit(v)} aria-label="Edit vaccination">
-                    <Pencil className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" onClick={() => setDeleteOpen(v)} aria-label="Delete vaccination">
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      setGivenDate(format(new Date(), 'yyyy-MM-dd'));
-                      setFile(null);
-                      setGivenOpen(v);
-                    }}
-                  >
-                    Mark given
-                  </Button>
+                  {v.clinicUuid === clinicUuid && (
+                    <>
+                      <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => startEdit(v)} aria-label="Edit vaccination">
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" onClick={() => setDeleteOpen(v)} aria-label="Delete vaccination">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setGivenDate(format(new Date(), 'yyyy-MM-dd'));
+                          setFile(null);
+                          setGivenOpen(v);
+                        }}
+                      >
+                        Mark given
+                      </Button>
+                    </>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -255,6 +263,7 @@ export function VaccinationsTab({
                   <p className="text-xs text-muted-foreground">
                     Given {v.completedDate ? format(parseISO(v.completedDate), 'MMM d, yyyy') : '—'}
                   </p>
+                  <p className="text-xs text-muted-foreground">{v.clinicName || 'Clinic unknown'}</p>
                   {v.certificateUrl && (
                     <a
                       href={v.certificateUrl}
