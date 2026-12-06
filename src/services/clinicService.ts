@@ -313,6 +313,8 @@ export interface VaccineScheduleModel {
   completed?: boolean;
   completedDate?: string;
   certificateUrl?: string;
+  clinicUuid?: string | null;
+  clinicName?: string | null;
 }
 
 export interface VaccineCatalogModel {
