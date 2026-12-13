@@ -338,7 +338,7 @@ const PetDetail: React.FC = () => {
             </TabsContent>
 
             <TabsContent value="notifications">
-              <NotificationSettings />
+              <NotificationSettings petUuid={pet.uuid} />
             </TabsContent>
           </Tabs>
         </div>

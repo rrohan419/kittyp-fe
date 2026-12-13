@@ -76,7 +76,7 @@ import {
 import { useAppDispatch, useAppSelector } from '@/module/store/hooks';
 import { useActiveClinic } from '@/hooks/useActiveClinic';
 import { toast } from 'sonner';
-import { notifyInviteAddressed } from '@/components/portal/PortalNotifications';
+import { requestNotificationRefresh } from '@/services/notificationService';
 import { parseApiErrorMessage } from '@/utils/validation';
 import { canEditVisitChart } from '@/utils/visitChartLock';
 import { cn } from '@/lib/utils';
@@ -620,7 +620,7 @@ export default function DoctorHome() {
       }
       toast.success(`Joined ${inv.clinicName}`);
       setInvites((prev) => prev.filter((i) => i.uuid !== inv.uuid));
-      notifyInviteAddressed(inv.uuid);
+      requestNotificationRefresh();
     } catch (err: unknown) {
       toast.error(parseApiErrorMessage(String(err), 'Could not accept invite'));
     } finally {
@@ -635,7 +635,7 @@ export default function DoctorHome() {
       await rejectInvite(inv.token);
       toast.message('Invite declined');
       setInvites((prev) => prev.filter((i) => i.uuid !== inv.uuid));
-      notifyInviteAddressed(inv.uuid);
+      requestNotificationRefresh();
     } catch {
       toast.error('Could not decline invite');
     } finally {

@@ -140,7 +140,7 @@ export function PortalShell({ config }: PortalShellProps) {
   }, [location.search]);
 
   const handleLogout = () => {
-    void logoutRequest();
+    void logoutRequest(user?.fcmToken);
     clearAuthStorage();
     dispatch(clearUser());
     navigate('/login');

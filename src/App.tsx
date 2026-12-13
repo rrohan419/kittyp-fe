@@ -15,6 +15,8 @@ import { CartInitializer } from "./components/cart/CartInitializer";
 import { PWAInstaller } from "./components/PWAInstaller";
 import { FCMInitializer } from "./components/notifications/FCMInitializer";
 import { isEcommerceEnabled } from "./config/features";
+import { requestNotificationRefresh } from "./services/notificationService";
+import { resolveNotificationUrl } from "./utils/notificationNavigation";
 
 /** Role portals render their own shell — hide the public marketing chrome. */
 function isPortalRoute(pathname: string): boolean {
@@ -73,41 +75,22 @@ function App() {
   useEffect(() => {
     if ('serviceWorker' in navigator) {
       const handleMessage = (event: MessageEvent) => {
-        if (event.data && event.data.type === 'NAVIGATE') {
-          const path = event.data.path || '/';
+        if (event.data?.type === 'NAVIGATE') {
+          const path = resolveNotificationUrl(event.data.path, {
+            origin: window.location.origin,
+            basePath: location.pathname,
+            type: event.data.itemType,
+          });
           navigate(path);
         }
-      };
-
-      // Listen for messages from service worker controller
-      const controller = navigator.serviceWorker.controller;
-      if (controller) {
-        controller.addEventListener('message', handleMessage);
-      }
-
-      // Also listen for when service worker becomes ready
-      navigator.serviceWorker.ready.then(() => {
-        const newController = navigator.serviceWorker.controller;
-        if (newController) {
-          newController.addEventListener('message', handleMessage);
-        }
-      });
-
-      // Listen for controller changes
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        const newController = navigator.serviceWorker.controller;
-        if (newController) {
-          newController.addEventListener('message', handleMessage);
-        }
-      });
-
-      return () => {
-        if (controller) {
-          controller.removeEventListener('message', handleMessage);
+        if (event.data?.type === 'NOTIFICATIONS_REFRESH') {
+          requestNotificationRefresh();
         }
       };
+      navigator.serviceWorker.addEventListener('message', handleMessage);
+      return () => navigator.serviceWorker.removeEventListener('message', handleMessage);
     }
-  }, [navigate]);
+  }, [location.pathname, navigate]);
 
   return (
     <QueryClientProvider client={queryClient}>

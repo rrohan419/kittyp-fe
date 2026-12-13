@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { format, isValid, parseISO, startOfDay } from 'date-fns';
-import { NOTIF_REFRESH_EVENT } from '@/components/portal/PortalNotifications';
+import { NOTIFICATION_REFRESH_EVENT } from '@/services/notificationService';
 import { fetchClinicVisits, type ClinicBookingModel, type ClinicVisitModel } from '@/services/clinicService';
 import { fetchMyDoctorBookings, fetchMyDoctorVisits } from '@/services/visitService';
 import { hasAuthToken } from '@/utils/authStorage';
@@ -74,12 +74,12 @@ export function useAppointmentNavCount(
     const onFocus = () => void load();
     const onRefresh = () => void load();
     window.addEventListener('focus', onFocus);
-    window.addEventListener(NOTIF_REFRESH_EVENT, onRefresh);
+    window.addEventListener(NOTIFICATION_REFRESH_EVENT, onRefresh);
     return () => {
       cancelled = true;
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
-      window.removeEventListener(NOTIF_REFRESH_EVENT, onRefresh);
+      window.removeEventListener(NOTIFICATION_REFRESH_EVENT, onRefresh);
     };
   }, [role, clinicUuid]);
 

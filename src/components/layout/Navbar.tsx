@@ -73,7 +73,7 @@ export function Navbar() {
       setIsLoggingOut(true);
       closeMenu();
 
-      await logoutRequest();
+      await logoutRequest(user?.fcmToken);
       clearAuthStorage();
 
       // Then dispatch actions in sequence
