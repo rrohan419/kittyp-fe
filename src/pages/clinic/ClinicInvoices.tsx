@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { addDays, format, startOfDay } from 'date-fns';
-import { FileSpreadsheet, FileDown, ExternalLink, Send, Banknote, CheckCircle, Pencil } from 'lucide-react';
+import { FileSpreadsheet, FileDown, ExternalLink, Send, Banknote, CheckCircle, Pencil, Search, X, ReceiptText, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -78,6 +78,8 @@ export default function ClinicInvoices() {
   const [invoicePage, setInvoicePage] = useState(1);
   const [invoiceTotal, setInvoiceTotal] = useState(0);
   const [invoicePages, setInvoicePages] = useState(0);
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [invoiceListLoading, setInvoiceListLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
   const [busyUuid, setBusyUuid] = useState<string | null>(null);
@@ -200,15 +202,16 @@ export default function ClinicInvoices() {
     })();
   }, [location.state, location.pathname, location.search, navigate, searchParams, clinicUuid]);
 
-  const load = async (page = invoicePage) => {
+  const load = useCallback(async (page = 1, search = invoiceSearch) => {
     if (!clinicUuid) {
       setInvoices([]);
       setInvoiceTotal(0);
       setInvoicePages(0);
       return;
     }
+    setInvoiceListLoading(true);
     try {
-      const result = await fetchClinicInvoices(clinicUuid, page, INVOICE_PAGE_SIZE);
+      const result = await fetchClinicInvoices(clinicUuid, page, INVOICE_PAGE_SIZE, search);
       setInvoices(result.models ?? []);
       setInvoiceTotal(result.totalElements ?? 0);
       setInvoicePages(result.totalPages ?? 0);
@@ -217,12 +220,15 @@ export default function ClinicInvoices() {
       setInvoices([]);
       setInvoiceTotal(0);
       setInvoicePages(0);
+    } finally {
+      setInvoiceListLoading(false);
     }
-  };
+  }, [clinicUuid, invoiceSearch]);
 
   useEffect(() => {
-    void load(1);
-  }, [clinicUuid]);
+    const timer = window.setTimeout(() => void load(1, invoiceSearch), 250);
+    return () => window.clearTimeout(timer);
+  }, [load, invoiceSearch]);
 
   useEffect(() => {
     const invoiceQ = searchParams.get('invoice');
@@ -660,28 +666,68 @@ export default function ClinicInvoices() {
       </Card>
 
       <Card className="border-0 shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-base">
-            Previous invoices
-            {invoiceTotal ? (
-              <span className="ml-2 text-sm font-normal text-muted-foreground">
-                {invoiceTotal} {invoiceTotal === 1 ? 'invoice' : 'invoices'}
-              </span>
-            ) : null}
-          </CardTitle>
+        <CardHeader className="space-y-4 border-b border-border/60 pb-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ReceiptText className="h-4 w-4 text-primary" />
+                Previous invoices
+              </CardTitle>
+              <CardDescription className="mt-1">
+                Find clinic invoices by number. {invoiceSearch.trim() ? `${invoiceTotal} matching` : `${invoiceTotal} total`}.
+              </CardDescription>
+            </div>
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={invoiceSearch}
+                onChange={(event) => setInvoiceSearch(event.target.value)}
+                placeholder="Search invoice number"
+                aria-label="Search by invoice number"
+                className="h-10 border-primary/20 bg-background pl-9 pr-9 shadow-sm focus-visible:ring-primary/30"
+              />
+              {invoiceSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setInvoiceSearch('')}
+                  aria-label="Clear invoice search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+          </div>
         </CardHeader>
-        <CardContent className="space-y-2">
-          {!orderedInvoices.length ? (
-            <p className="text-sm text-muted-foreground">No invoices yet.</p>
+        <CardContent className="space-y-3 pt-5">
+          {invoiceListLoading ? (
+            <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border py-10 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              Searching invoices…
+            </div>
+          ) : !orderedInvoices.length ? (
+            <div className="rounded-xl border border-dashed border-border bg-muted/20 px-5 py-10 text-center">
+              <ReceiptText className="mx-auto mb-3 h-8 w-8 text-primary/50" />
+              <p className="font-medium">{invoiceSearch.trim() ? 'No matching invoice' : 'No invoices yet'}</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {invoiceSearch.trim()
+                  ? `We could not find an invoice containing “${invoiceSearch.trim()}”.`
+                  : 'Invoices created for this clinic will appear here.'}
+              </p>
+            </div>
           ) : (
             <>
             {orderedInvoices.map((inv) => (
               <div
                 key={inv.uuid}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg bg-muted/50 text-sm"
+                className="group flex flex-col gap-4 rounded-xl border border-border/70 bg-card p-4 text-sm shadow-sm transition-colors hover:border-primary/30 hover:bg-primary/[0.025] sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0">
-                  <p className="font-medium flex items-center gap-2 min-w-0">
+                <div className="flex min-w-0 items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <ReceiptText className="h-4.5 w-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                  <p className="flex min-w-0 items-center gap-2 font-semibold">
                     <span className="truncate">
                       {inv.invoiceNumber || inv.uuid.slice(0, 8)}
                       {inv.notes ? ` · ${inv.notes}` : ''}
@@ -695,7 +741,9 @@ export default function ClinicInvoices() {
                   <p className="text-xs text-muted-foreground">
                     {formatInr(Number(inv.amount))} ·{' '}
                     {inv.paymentStatus || (inv.status === 'ISSUED' ? 'UNPAID' : inv.status)}
+                    {inv.createdAt ? ` · ${format(new Date(inv.createdAt), 'dd MMM yyyy')}` : ''}
                   </p>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {inv.status === 'DRAFT' ? (
@@ -762,7 +810,7 @@ export default function ClinicInvoices() {
               totalPages={invoicePages}
               totalElements={invoiceTotal}
               noun={invoiceTotal === 1 ? 'invoice' : 'invoices'}
-              onPageChange={(p) => void load(p)}
+              onPageChange={(p) => void load(p, invoiceSearch)}
             />
             </>
           )}

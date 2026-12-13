@@ -191,7 +191,14 @@ export const login = async (data: AuthData): Promise<{ token: string; roles: str
 };
 
 /** Revokes the refresh token server-side and clears its cookie. Best effort. */
-export const logoutRequest = async (): Promise<void> => {
+export const logoutRequest = async (fcmToken?: string | null): Promise<void> => {
+  if (fcmToken) {
+    try {
+      await axiosInstance.delete('/user/fcm-token', { data: { token: fcmToken } });
+    } catch {
+      /* local logout still proceeds */
+    }
+  }
   try {
     await axiosInstance.post('/auth/logout', null, { withCredentials: true });
   } catch {

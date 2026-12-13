@@ -41,7 +41,7 @@ import {
 import { isPracticeReady } from '@/services/doctorVerificationService';
 import { digitsOnlyPhone, validateEmail, validatePhone } from '@/utils/validation';
 import { toast } from 'sonner';
-import { notifyPortalRefresh } from '@/components/portal/PortalNotifications';
+import { requestNotificationRefresh } from '@/services/notificationService';
 import { cn } from '@/lib/utils';
 import { PetPhotoField } from '@/components/clinic/PetPhotoField';
 import { PatientSearch } from '@/components/clinic/PatientSearch';
@@ -694,7 +694,7 @@ export function AddAppointmentDialog({
         );
       }
       onCreated();
-      notifyPortalRefresh();
+      requestNotificationRefresh();
       onOpenChange(false);
     } catch (e: unknown) {
       const status = (e as { response?: { status?: number; data?: { message?: string } } })?.response

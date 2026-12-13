@@ -30,6 +30,7 @@ export class FirebaseService {
   private fcmToken: string | null = null;
   private isInitialized = false;
   private isSkipped = false;
+  private unsubscribeForeground: (() => void) | null = null;
 
   private constructor() {
     // Private constructor for singleton pattern
@@ -124,20 +125,21 @@ export class FirebaseService {
    */
   public async subscribeToForegroundMessages(
     callback: (payload: NotificationPayload) => void
-  ): Promise<boolean> {
+  ): Promise<(() => void) | null> {
     try {
       if (this.isSkipped || !isFirebaseConfigured()) {
-        return false;
+        return null;
       }
 
       if (!this.isInitialized) {
         const initialized = await this.initialize();
         if (!initialized) {
-          return false;
+          return null;
         }
       }
 
-      await subscribeToForegroundMessages((payload) => {
+      this.unsubscribeForeground?.();
+      this.unsubscribeForeground = await subscribeToForegroundMessages((payload) => {
         callback({
           title: payload.title || 'Notification',
           body: payload.body || '',
@@ -146,10 +148,10 @@ export class FirebaseService {
         });
       });
 
-      return true;
+      return this.unsubscribeForeground;
     } catch (error) {
       console.error('❌ Failed to subscribe to foreground messages:', error);
-      return false;
+      return null;
     }
   }
 
@@ -246,6 +248,8 @@ export class FirebaseService {
    */
   public resetToken(): void {
     this.fcmToken = null;
+    this.unsubscribeForeground?.();
+    this.unsubscribeForeground = null;
   }
 }
 

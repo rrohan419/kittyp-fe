@@ -176,5 +176,5 @@ export const fetchUserPets = async (): Promise<PetProfile[]> => {
 };
 
 export const saveUserFcmToken = async (fcmToken: string): Promise<void> => {
-  await axiosInstance.patch(`/user/${encodeURIComponent(fcmToken)}`);
+  await axiosInstance.patch('/user/fcm-token', { token: fcmToken });
 };

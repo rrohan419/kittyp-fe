@@ -208,12 +208,18 @@ export async function createConsultationInvoice(
 export async function fetchMyInvoices(
   clinicUuid?: string,
   pageNumber = 1,
-  pageSize = 10
+  pageSize = 10,
+  invoiceNumber?: string
 ): Promise<PaginationModel<ConsultationInvoice>> {
   const res = await axiosInstance.get<ApiSuccessResponse<PaginationModel<ConsultationInvoice>>>(
     '/invoice/mine',
     {
-      params: { pageNumber, pageSize, ...(clinicUuid ? { clinicUuid } : {}) },
+      params: {
+        pageNumber,
+        pageSize,
+        ...(clinicUuid ? { clinicUuid } : {}),
+        ...(invoiceNumber?.trim() ? { invoiceNumber: invoiceNumber.trim() } : {}),
+      },
     }
   );
   return res.data.data ?? emptyPage<ConsultationInvoice>(pageSize);
@@ -283,11 +289,18 @@ function normalizeCreateResult(data: CreateInvoiceResult | ConsultationInvoice):
 export async function fetchClinicInvoices(
   clinicUuid: string,
   pageNumber = 1,
-  pageSize = 10
+  pageSize = 10,
+  invoiceNumber?: string
 ): Promise<PaginationModel<ConsultationInvoice>> {
   const res = await axiosInstance.get<ApiSuccessResponse<PaginationModel<ConsultationInvoice>>>(
     `/clinic/${clinicUuid}/invoices`,
-    { params: { pageNumber, pageSize } }
+    {
+      params: {
+        pageNumber,
+        pageSize,
+        ...(invoiceNumber?.trim() ? { invoiceNumber: invoiceNumber.trim() } : {}),
+      },
+    }
   );
   return res.data.data ?? emptyPage<ConsultationInvoice>(pageSize);
 }
