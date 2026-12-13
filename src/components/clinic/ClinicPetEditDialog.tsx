@@ -2,6 +2,8 @@ import { useEffect, useState, FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
+import { PetDobField } from '@/components/ui/PetDobField';
+import { BreedInput } from '@/components/ui/BreedInput';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -18,6 +20,7 @@ import {
   updateClinicPet,
 } from '@/services/clinicService';
 import { parseApiErrorMessage } from '@/utils/validation';
+import { formatPetWeight } from '@/utils/formatPetWeight';
 import { normalizePetGender } from '@/utils/petType';
 import { toast } from 'sonner';
 
@@ -72,7 +75,7 @@ function formFromPet(pet: ClinicPetListModel): PetForm {
     breed: pet.breed || '',
     gender: normalizePetGender(pet.gender),
     dateOfBirth: toDateInput(pet.dateOfBirth),
-    weight: pet.weight || '',
+    weight: formatPetWeight(pet.weight),
     microchipNumber: pet.microchipNumber || '',
     photoUrl: pet.photoUrl || '',
   };
@@ -161,7 +164,7 @@ export function ClinicPetEditDialog({
               <Label htmlFor="clinic-pet-species">Species</Label>
               <Select
                 value={form.species || undefined}
-                onValueChange={(value) => setForm((s) => ({ ...s, species: value }))}
+                onValueChange={(value) => setForm((s) => ({ ...s, species: value, breed: s.species === value ? s.breed : '' }))}
                 disabled={saving}
               >
                 <SelectTrigger id="clinic-pet-species">
@@ -181,10 +184,11 @@ export function ClinicPetEditDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="clinic-pet-breed">Breed</Label>
-              <Input
+              <BreedInput
                 id="clinic-pet-breed"
+                species={form.species}
                 value={form.breed}
-                onChange={(e) => setForm((s) => ({ ...s, breed: e.target.value }))}
+                onChange={(value) => setForm((s) => ({ ...s, breed: value }))}
                 disabled={saving}
               />
             </div>
@@ -206,23 +210,20 @@ export function ClinicPetEditDialog({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="clinic-pet-dob">Date of birth</Label>
-              <DatePicker
-                id="clinic-pet-dob"
-                value={form.dateOfBirth}
-                onChange={(dateOfBirth) => setForm((s) => ({ ...s, dateOfBirth }))}
-                placeholder="Select date of birth"
-                disableFuture
-                disabled={saving}
-              />
-            </div>
           </div>
+          <PetDobField
+            id="clinic-pet-dob"
+            value={form.dateOfBirth}
+            onChange={(dateOfBirth) => setForm((s) => ({ ...s, dateOfBirth }))}
+            disabled={saving}
+            defaultMode="months"
+          />
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="clinic-pet-weight">Weight</Label>
+              <Label htmlFor="clinic-pet-weight">Weight (kg)</Label>
               <Input
                 id="clinic-pet-weight"
+                type="number"
                 value={form.weight}
                 onChange={(e) => setForm((s) => ({ ...s, weight: e.target.value }))}
                 disabled={saving}

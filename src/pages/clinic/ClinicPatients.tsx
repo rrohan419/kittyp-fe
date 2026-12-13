@@ -7,6 +7,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -31,7 +32,6 @@ import {
   Plus,
   Calendar,
   Phone,
-  Link2,
   User,
   Building2,
   MapPin,
@@ -39,6 +39,9 @@ import {
 import { useActiveClinic } from '@/hooks/useActiveClinic';
 import { PetPhoto } from '@/components/clinic/PetPhoto';
 import { PetPhotoField } from '@/components/clinic/PetPhotoField';
+import { PatientSearch } from '@/components/clinic/PatientSearch';
+import { PetDobField } from '@/components/ui/PetDobField';
+import { BreedInput } from '@/components/ui/BreedInput';
 import { resolveClinicSearchTarget } from '@/utils/clinicSearchNavigate';
 import {
   ClinicOwnerModel,
@@ -46,6 +49,7 @@ import {
   OwnerEmailLookupModel,
   PlatformUserSearchModel,
   addClinicPatient,
+  admitOwnerPets,
   ensureClinicOwnerFromUser,
   fetchClinicOwners,
   fetchClinicPets,
@@ -62,10 +66,6 @@ import { cn } from '@/lib/utils';
 
 type OwnerRow = ClinicOwnerModel & { clinicUuid?: string; clinicName?: string };
 type PetRow = ClinicPetListModel & { clinicUuid?: string; clinicName?: string };
-type AddPickerHit =
-  | { kind: 'user'; user: PlatformUserSearchModel }
-  | { kind: 'owner'; owner: ClinicOwnerModel };
-
 const emptyForm = {
   ownerFirstName: '',
   ownerLastName: '',
@@ -110,10 +110,12 @@ export default function ClinicPatients() {
   const [attachSending, setAttachSending] = useState(false);
   const [attachVerifying, setAttachVerifying] = useState(false);
   const [pickerQ, setPickerQ] = useState('');
-  const [pickerHits, setPickerHits] = useState<AddPickerHit[]>([]);
-  const [pickerSearching, setPickerSearching] = useState(false);
+  const [pickerScope, setPickerScope] = useState<'local' | 'global'>('local');
   const [emailLookup, setEmailLookup] = useState<OwnerEmailLookupModel | null>(null);
   const [matchedOwner, setMatchedOwner] = useState<ClinicOwnerModel | null>(null);
+  const [petChoiceOwner, setPetChoiceOwner] = useState<ClinicOwnerModel | null>(null);
+  const [pickedPetIds, setPickedPetIds] = useState<string[]>([]);
+  const [associating, setAssociating] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const set = (key: keyof typeof emptyForm, value: string) =>
@@ -299,11 +301,13 @@ export default function ClinicPatients() {
   const resetAddDialog = () => {
     setForm(emptyForm);
     setPickerQ('');
-    setPickerHits([]);
+    setPickerScope('local');
     setEmailLookup(null);
     setMatchedOwner(null);
     setAttachUser(null);
     setAttachCode('');
+    setPetChoiceOwner(null);
+    setPickedPetIds([]);
     setFieldErrors({});
   };
 
@@ -393,11 +397,16 @@ export default function ClinicPatients() {
       const pending = (owner.pets ?? []).filter((pet) => pet.clinicPatient === false);
       toast.success(`${owner.name} attached as clinic client`);
       if (pending.length > 1) {
-        toast.message('This client has more than one pet. Choose which ones to associate with the clinic.');
+        setAttachUser(null);
+        setAttachCode('');
+        setPetChoiceOwner(owner);
+        setPickedPetIds([]);
+        return;
       }
       resetAddDialog();
       setAddOpen(false);
-      navigate(crm.owner(owner.ownerUuid));
+      const enrolled = (owner.pets ?? []).find((pet) => pet.clinicPatient !== false);
+      navigate(enrolled ? crm.pet(enrolled.petUuid) : crm.owner(owner.ownerUuid));
     } catch (err: unknown) {
       toast.error(parseApiErrorMessage(err, 'Could not attach user'));
     } finally {
@@ -405,49 +414,33 @@ export default function ClinicPatients() {
     }
   };
 
-  useEffect(() => {
-    if (!addOpen || !clinicUuid) {
-      setPickerHits([]);
-      return;
+  const togglePickedPet = (petUuid: string, checked: boolean) => {
+    setPickedPetIds((current) =>
+      checked ? [...current, petUuid] : current.filter((id) => id !== petUuid)
+    );
+  };
+
+  const handleAdmitPickedPets = async () => {
+    if (!clinicUuid || !petChoiceOwner || pickedPetIds.length === 0) return;
+    setAssociating(true);
+    try {
+      const owner = await admitOwnerPets(clinicUuid, petChoiceOwner.ownerUuid, pickedPetIds);
+      toast.success(
+        pickedPetIds.length === 1
+          ? 'Pet added to this clinic with the client'
+          : 'Selected pets added to this clinic with the client'
+      );
+      const chosen = pickedPetIds.length === 1 ? pickedPetIds[0] : null;
+      resetAddDialog();
+      setAddOpen(false);
+      await reload();
+      navigate(chosen ? crm.pet(chosen) : crm.owner(owner.ownerUuid));
+    } catch (err: unknown) {
+      toast.error(parseApiErrorMessage(err, 'Could not add the selected pets'));
+    } finally {
+      setAssociating(false);
     }
-    const q = pickerQ.trim();
-    if (q.length < 3) {
-      setPickerHits([]);
-      return;
-    }
-    let cancelled = false;
-    const handle = window.setTimeout(() => {
-      void (async () => {
-        setPickerSearching(true);
-        try {
-          const [users, ownersPage] = await Promise.all([
-            searchPlatformUsers(clinicUuid, q),
-            fetchClinicOwners(clinicUuid, q, { pageNumber: 1, pageSize: 10 }),
-          ]);
-          if (cancelled) return;
-          const hits: AddPickerHit[] = [];
-          const seenOwner = new Set<string>();
-          for (const user of users) {
-            hits.push({ kind: 'user', user });
-            if (user.clinicOwnerUuid) seenOwner.add(user.clinicOwnerUuid);
-          }
-          for (const owner of ownersPage.models ?? []) {
-            if (seenOwner.has(owner.ownerUuid)) continue;
-            hits.push({ kind: 'owner', owner });
-          }
-          setPickerHits(hits);
-        } catch {
-          if (!cancelled) setPickerHits([]);
-        } finally {
-          if (!cancelled) setPickerSearching(false);
-        }
-      })();
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(handle);
-    };
-  }, [addOpen, clinicUuid, pickerQ]);
+  };
 
   const onTabChange = (value: string) => {
     setTab(value);
@@ -725,18 +718,6 @@ export default function ClinicPatients() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="font-semibold truncate text-base">{o.name}</p>
-                            <Badge className="bg-primary/10 text-primary hover:bg-primary/10 border-0 text-[10px]">
-                              Client
-                            </Badge>
-                            {o.linked ? (
-                              <Badge variant="secondary" className="gap-1 text-[10px]">
-                                <Link2 className="h-3 w-3" /> KittyP linked
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline" className="text-[10px]">
-                                Clinic only
-                              </Badge>
-                            )}
                             {searchAllBranches && o.clinicName && (
                               <Badge variant="outline" className="text-[10px] gap-1">
                                 <Building2 className="h-3 w-3" />
@@ -838,9 +819,6 @@ export default function ClinicPatients() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="font-bold text-lg truncate leading-tight">{p.name}</p>
-                        <Badge className="mt-1 bg-primary/10 text-primary hover:bg-primary/10 border-0 text-[10px]">
-                          Patient
-                        </Badge>
                       </div>
                       {searchAllBranches && p.clinicName && (
                         <Badge variant="outline" className="text-[10px] shrink-0 gap-1">
@@ -941,82 +919,67 @@ export default function ClinicPatients() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAdd} className="space-y-4">
-            <div>
-              <Label>Search KittyP or clinic clients</Label>
-              <div className="relative mt-1">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  className="pl-8"
-                  placeholder="Email, phone, name, or ID¦"
-                  value={pickerQ}
-                  onChange={(e) => setPickerQ(e.target.value)}
-                />
+            {petChoiceOwner ? (
+              <div className="rounded-md border px-3 py-2.5 space-y-3">
+                <div>
+                  <p className="text-sm font-medium">{petChoiceOwner.name} is now a client</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    This KittyP account has more than one pet. Choose which pets to add to this clinic
+                    list with the client.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  {(petChoiceOwner.pets ?? [])
+                    .filter((pet) => pet.clinicPatient === false)
+                    .map((pet) => (
+                      <label key={pet.petUuid} className="flex items-start gap-2 text-sm">
+                        <Checkbox
+                          checked={pickedPetIds.includes(pet.petUuid)}
+                          onCheckedChange={(checked) => togglePickedPet(pet.petUuid, checked === true)}
+                        />
+                        <span>
+                          <span className="font-medium">{pet.name}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {[pet.species, pet.breed].filter(Boolean).join(' · ') || 'Pet'}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                </div>
               </div>
-              {pickerSearching ? (
-                <div className="flex justify-center py-4">
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                </div>
-              ) : pickerQ.trim().length >= 3 ? (
-                <div className="border rounded-md max-h-44 overflow-y-auto divide-y mt-2">
-                  {pickerHits.length === 0 ? (
-                    <p className="p-3 text-sm text-muted-foreground">
-                      No KittyP or clinic match, fill the form below for a new client.
-                    </p>
-                  ) : (
-                    pickerHits.map((hit) =>
-                      hit.kind === 'user' ? (
-                        <button
-                          key={`user-${hit.user.userUuid}`}
-                          type="button"
-                          className="w-full text-left px-3 py-2.5 text-sm hover:bg-muted/60"
-                          onClick={() => void selectPlatformUser(hit.user)}
-                        >
-                          <div className="font-medium flex items-center gap-2 flex-wrap">
-                            {hit.user.name || hit.user.email}
-                            <Badge variant="secondary" className="text-[10px] font-normal">
-                              KittyP
-                            </Badge>
-                            {hit.user.alreadyClient ? (
-                              <Badge variant="outline" className="text-[10px]">
-                                Already a client
-                              </Badge>
-                            ) : null}
-                          </div>
-                          <p className="text-xs text-muted-foreground truncate">{hit.user.email}</p>
-                          {hit.user.phone ? (
-                            <p className="text-xs text-muted-foreground">{hit.user.phone}</p>
-                          ) : null}
-                        </button>
-                      ) : (
-                        <button
-                          key={`owner-${hit.owner.ownerUuid}`}
-                          type="button"
-                          className="w-full text-left px-3 py-2.5 text-sm hover:bg-muted/60"
-                          onClick={() => {
-                            setAddOpen(false);
-                            navigate(crm.owner(hit.owner.ownerUuid));
-                          }}
-                        >
-                          <div className="font-medium flex items-center gap-2">
-                            {hit.owner.name}
-                            <Badge variant="outline" className="text-[10px]">
-                              Clinic client
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-muted-foreground truncate">{hit.owner.email}</p>
-                        </button>
-                      )
-                    )
-                  )}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground mt-1">Type at least 3 characters to search.</p>
-              )}
-            </div>
+            ) : null}
+
+            {!petChoiceOwner && clinicUuid ? (
+              <PatientSearch
+                clinicUuid={clinicUuid}
+                scope={pickerScope}
+                query={pickerQ}
+                inputId="add-client-search"
+                includePhone
+                emptyAction="the new client form"
+                disabled={attachSending || attachVerifying || saving}
+                paused={Boolean(attachUser || matchedOwner)}
+                onQueryChange={setPickerQ}
+                onScopeChange={setPickerScope}
+                onSelect={(hit) => {
+                  if (hit.kind === 'user' || hit.kind === 'platformPet') {
+                    void selectPlatformUser(hit.user);
+                  } else {
+                    const ownerUuid = hit.kind === 'client' ? hit.owner.ownerUuid : hit.pet.ownerUuid;
+                    if (!ownerUuid) {
+                      toast.error('This pet has no clinic client profile');
+                      return;
+                    }
+                    setAddOpen(false);
+                    navigate(crm.owner(ownerUuid));
+                  }
+                }}
+              />
+            ) : null}
 
             {matchedOwner ? (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm space-y-2">
-                <p className="font-medium text-foreground">Already a client of this clinic” {matchedOwner.name}</p>
+                <p className="font-medium text-foreground">Already a client of this clinic: {matchedOwner.name}</p>
                 <p className="text-xs text-muted-foreground">{matchedOwner.email}</p>
                 <Button
                   type="button"
@@ -1027,6 +990,14 @@ export default function ClinicPatients() {
                   }}
                 >
                   Open client profile
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => {
+                  setMatchedOwner(null);
+                  setAttachUser(null);
+                  setEmailLookup(null);
+                  setForm(emptyForm);
+                }}>
+                  Cancel
                 </Button>
               </div>
             ) : null}
@@ -1068,6 +1039,15 @@ export default function ClinicPatients() {
                   >
                     {attachVerifying ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null}
                     Attach
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={attachSending || attachVerifying}
+                    onClick={() => {
+                      setAttachUser(null);
+                      setAttachCode('');
+                      setEmailLookup(null);
+                      setForm(emptyForm);
+                    }}>
+                    Cancel
                   </Button>
                 </div>
               </div>
@@ -1154,7 +1134,14 @@ export default function ClinicPatients() {
                     </div>
                     <div className="space-y-1.5">
                       <Label>Species</Label>
-                      <Select value={form.petType} onValueChange={(v) => set('petType', v)}>
+                      <Select
+                        value={form.petType}
+                        onValueChange={(value) => setForm((s) => ({
+                          ...s,
+                          petType: value,
+                          petBreed: s.petType === value ? s.petBreed : '',
+                        }))}
+                      >
                         <SelectTrigger>
                           <SelectValue placeholder="Select species" />
                         </SelectTrigger>
@@ -1170,35 +1157,34 @@ export default function ClinicPatients() {
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="petBreed">Breed</Label>
-                    <Input id="petBreed" value={form.petBreed} onChange={(e) => set('petBreed', e.target.value)} />
+                    <BreedInput
+                      id="petBreed"
+                      species={form.petType}
+                      value={form.petBreed}
+                      onChange={(value) => set('petBreed', value)}
+                    />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="petGender">Gender</Label>
-                      <Select
-                        value={form.petGender || undefined}
-                        onValueChange={(value) => set('petGender', value)}
-                      >
-                        <SelectTrigger id="petGender">
-                          <SelectValue placeholder="Select gender" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="male">Male</SelectItem>
-                          <SelectItem value="female">Female</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="petDateOfBirth">Date of birth</Label>
-                      <DatePicker
-                        id="petDateOfBirth"
-                        value={form.petDateOfBirth}
-                        onChange={(petDateOfBirth) => set('petDateOfBirth', petDateOfBirth)}
-                        placeholder="Select date of birth"
-                        disableFuture
-                      />
-                    </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="petGender">Gender</Label>
+                    <Select
+                      value={form.petGender || undefined}
+                      onValueChange={(value) => set('petGender', value)}
+                    >
+                      <SelectTrigger id="petGender">
+                        <SelectValue placeholder="Select gender" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="male">Male</SelectItem>
+                        <SelectItem value="female">Female</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
+                  <PetDobField
+                    id="petDateOfBirth"
+                    value={form.petDateOfBirth}
+                    onChange={(petDateOfBirth) => set('petDateOfBirth', petDateOfBirth)}
+                    defaultMode="months"
+                  />
                   <PetPhotoField
                     value={form.petPhotoUrl || null}
                     onChange={(url) => set('petPhotoUrl', url || '')}
@@ -1220,7 +1206,16 @@ export default function ClinicPatients() {
               >
                 Cancel
               </Button>
-              {!attachUser && !matchedOwner ? (
+              {petChoiceOwner ? (
+                <Button
+                  type="button"
+                  disabled={associating || pickedPetIds.length === 0}
+                  onClick={() => void handleAdmitPickedPets()}
+                >
+                  {associating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                  Add selected pet{pickedPetIds.length === 1 ? '' : 's'}
+                </Button>
+              ) : !attachUser && !matchedOwner ? (
                 <Button type="submit" disabled={saving}>
                   {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                   Add client

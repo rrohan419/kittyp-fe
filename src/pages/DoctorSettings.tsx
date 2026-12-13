@@ -28,12 +28,12 @@ import {
 } from '@/services/doctorVerificationService';
 import { useActiveClinic } from '@/hooks/useActiveClinic';
 import { CopyableId } from '@/components/ui/CopyableId';
-import { fetchDoctorWhatsAppSettings } from '@/services/invoiceService';
-import { whatsappSettingsSummary } from '@/components/whatsapp/whatsappStatusCopy';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AttendedPatientModel, fetchMyAttendedPatients } from '@/services/visitService';
 import { uploadFiles } from '@/services/fileUploadService';
+import { DoctorSmartPhrasesManager } from '@/components/doctor/DoctorSmartPhrasesManager';
+import { useDoctorSmartPhrases } from '@/components/chart/useDoctorSmartPhrases';
 
 function DocLink({ href, label }: { href?: string | null; label: string }) {
   if (!href) {
@@ -100,6 +100,7 @@ export default function DoctorSettings() {
   const [waConfigured, setWaConfigured] = useState(false);
   const [waTemplatesReady, setWaTemplatesReady] = useState(false);
   const [waTemplatesStatus, setWaTemplatesStatus] = useState<string | undefined>();
+  const smartPhrases = useDoctorSmartPhrases(true);
 
   useEffect(() => {
     void Promise.all([
@@ -117,26 +118,6 @@ export default function DoctorSettings() {
       })
       .finally(() => setLoading(false));
   }, []);
-
-  useEffect(() => {
-    if (!isPersonalPractice) {
-      setWaConfigured(false);
-      setWaTemplatesReady(false);
-      setWaTemplatesStatus(undefined);
-      return;
-    }
-    void fetchDoctorWhatsAppSettings()
-      .then((wa) => {
-        setWaConfigured(!!wa.whatsappConfigured);
-        setWaTemplatesReady(!!wa.templatesReady || wa.invoiceTemplateStatus === 'APPROVED');
-        setWaTemplatesStatus(wa.invoiceTemplateStatus || wa.templatesStatus);
-      })
-      .catch(() => {
-        setWaConfigured(false);
-        setWaTemplatesReady(false);
-        setWaTemplatesStatus(undefined);
-      });
-  }, [isPersonalPractice]);
 
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'Doctor';
   const isVerified = profile?.status === 'VERIFIED' || profile?.status === 'PUBLISHED';
@@ -226,7 +207,6 @@ export default function DoctorSettings() {
           <CopyableId
             label="Doctor ID"
             value={profile?.uuid}
-            hint="Use this ID or your email to sign in. Clinics invite you with this ID."
           />
           <div className="flex items-center gap-2 text-muted-foreground">
             <Phone className="h-4 w-4 shrink-0" />
@@ -257,25 +237,29 @@ export default function DoctorSettings() {
         </CardContent>
       </Card>
 
+      <DoctorSmartPhrasesManager
+        phrases={smartPhrases.phrases}
+        loading={smartPhrases.loading}
+        saving={smartPhrases.saving}
+        error={smartPhrases.error}
+        onClearError={smartPhrases.clearError}
+        onCreate={smartPhrases.create}
+        onUpdate={smartPhrases.update}
+        onDelete={smartPhrases.remove}
+      />
+
       {isPersonalPractice ? (
         <Card className="border-0 shadow-sm">
           <CardHeader>
-            <CardTitle className="text-lg">WhatsApp Business</CardTitle>
+            <CardTitle className="text-lg">WhatsApp messaging</CardTitle>
             <CardDescription>
-              Used for Personal practice invoices. Practice branches use Clinic WhatsApp.
+              Outgoing personal-practice messages and invoice PDFs use Kittyp&apos;s WhatsApp account.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              {whatsappSettingsSummary({
-                configured: waConfigured,
-                ready: waTemplatesReady,
-                templateStatus: waTemplatesStatus,
-              })}
+              You do not need to connect a separate WhatsApp Business account to send messages.
             </p>
-            <Button variant="outline" asChild>
-              <Link to="/doctor/whatsapp">Manage WhatsApp Business</Link>
-            </Button>
           </CardContent>
         </Card>
       ) : null}

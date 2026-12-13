@@ -7,7 +7,6 @@ import {
   Lightbulb,
   Pencil,
   Plus,
-  Syringe,
   TrendingUp,
 } from 'lucide-react';
 import {
@@ -27,7 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
-import { formatPetDobWithAge } from '@/utils/petAge';
+import { formatPetWeight } from '@/utils/formatPetWeight';
 import { PetImage } from '@/components/ui/PetImage';
 import {
   PetDashboardModel,
@@ -38,8 +37,10 @@ import {
 } from '@/services/petDashboardService';
 import { PetParentNutritionTracker } from '@/components/nutrition/PetParentNutritionTracker';
 import { PetHealthTimeline } from '@/components/health/PetHealthTimeline';
+import { ParentVaccinations } from '@/components/health/ParentVaccinations';
 import { OwnerPetRecords } from '@/components/health/OwnerPetRecords';
 import { OwnerPetEditDialog } from '@/components/ui/OwnerPetEditDialog';
+import { PetOverviewDetails } from '@/components/ui/PetOverviewDetails';
 import { PetProfile } from '@/services/authService';
 
 export default function PetDashboardPage() {
@@ -54,6 +55,7 @@ export default function PetDashboardPage() {
   const [weightInput, setWeightInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('overview');
 
   const load = async () => {
     if (!petId) return;
@@ -76,7 +78,7 @@ export default function PetDashboardPage() {
   }, [petId]);
 
   const pet = dashboard?.pet ?? profilePet;
-  const editablePet: PetProfile | undefined = profilePet ?? dashboard?.pet;
+  const editablePet: PetProfile | undefined = dashboard?.pet ?? profilePet;
   const chartData = useMemo(
     () =>
       [...weights]
@@ -152,14 +154,10 @@ export default function PetDashboardPage() {
                 </Button>
               )}
             </div>
-            <p className="text-sm text-muted-foreground">
-              {pet?.type} · {pet?.breed || 'Mixed'}
-              {pet?.dateOfBirth ? ` · ${formatPetDobWithAge(pet.dateOfBirth)}` : ''}
-            </p>
             <div className="flex flex-wrap gap-2 mt-2">
               <Badge variant="secondary">Active</Badge>
-              {(dashboard?.latestWeight?.weight ?? pet?.weight) != null && (
-                <Badge variant="outline">{dashboard?.latestWeight?.weight ?? pet?.weight} kg</Badge>
+              {formatPetWeight(dashboard?.latestWeight?.weight ?? pet?.weight) && (
+                <Badge variant="outline">{formatPetWeight(dashboard?.latestWeight?.weight ?? pet?.weight)} kg</Badge>
               )}
               {pet?.gender && <Badge variant="outline">{pet.gender}</Badge>}
               {pet?.microchipNumber && (
@@ -185,7 +183,7 @@ export default function PetDashboardPage() {
         </Card>
       )}
 
-      <Tabs defaultValue="overview" className="w-full">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="grid w-full grid-cols-3 sm:grid-cols-5 h-auto gap-1">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="health">Health</TabsTrigger>
@@ -214,9 +212,20 @@ export default function PetDashboardPage() {
               <CardContent className="p-4">
                 <p className="text-xs text-muted-foreground uppercase">Vaccine dues</p>
                 <p className="font-semibold mt-1">{dashboard?.openVaccineDues?.length ?? 0}</p>
+                <Button type="button" variant="link" className="h-auto p-0 mt-1"
+                  onClick={() => setActiveTab('health')}>
+                  View vaccinations
+                </Button>
               </CardContent>
             </Card>
           </div>
+          {pet && (
+            <PetOverviewDetails
+              pet={pet}
+              latestWeight={dashboard?.latestWeight?.weight}
+              onEdit={editablePet ? () => setEditOpen(true) : undefined}
+            />
+          )}
           {(pet?.healthConditions || pet?.allergies) && (
             <Card className="border-0 shadow-sm">
               <CardHeader className="pb-2">
@@ -241,28 +250,8 @@ export default function PetDashboardPage() {
         </TabsContent>
 
         <TabsContent value="health" className="space-y-4 mt-4">
+          {user?.uuid && <ParentVaccinations petUuid={petId} viewerUuid={user.uuid} />}
           {petId && pet?.name && <PetHealthTimeline petId={petId} petName={pet.name} />}
-          <Card className="border-0 shadow-sm">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Syringe className="h-4 w-4" /> Vaccine schedule
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {(dashboard?.openVaccineDues?.length ?? 0) === 0 ? (
-                <p className="text-sm text-muted-foreground">No upcoming vaccine dues on file.</p>
-              ) : (
-                dashboard?.openVaccineDues?.map((v, i) => (
-                  <div key={`${v.vaccineName}-${i}`} className="flex justify-between text-sm p-3 rounded-lg bg-muted/50">
-                    <span>{v.vaccineName}</span>
-                    <span className="text-muted-foreground">
-                      {v.dueDate ? format(parseISO(v.dueDate), 'MMM d, yyyy') : '—'}
-                    </span>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
         </TabsContent>
 
         <TabsContent value="records" className="space-y-4 mt-4">

@@ -1,3 +1,5 @@
+import type { TemperatureUnit } from './temperature';
+
 export const CHART_TAB_IDS = ['vitals', 'notes', 'prescriptions'] as const;
 
 export type ChartTabId = (typeof CHART_TAB_IDS)[number];
@@ -27,7 +29,8 @@ export function parsePatientDashboardTab(value: string | null | undefined): Pati
 
 export interface ChartVitalsSlice {
   weightKg: string;
-  temperatureC: string;
+  temperatureValue: string;
+  temperatureUnit: TemperatureUnit;
 }
 
 export interface ChartNotesSlice {
@@ -37,7 +40,7 @@ export interface ChartNotesSlice {
   internalNotes: string;
 }
 
-export const EMPTY_VITALS: ChartVitalsSlice = { weightKg: '', temperatureC: '' };
+export const EMPTY_VITALS: ChartVitalsSlice = { weightKg: '', temperatureValue: '', temperatureUnit: 'F' };
 
 export const EMPTY_NOTES: ChartNotesSlice = {
   examinationNotes: '',

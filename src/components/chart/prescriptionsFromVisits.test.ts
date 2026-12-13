@@ -59,6 +59,15 @@ describe('vitalsFromVisits', () => {
     );
     assert.equal(rows[1].weightKg, '4.2');
   });
+
+  it('retains the recorded unit and defaults older readings to Celsius', () => {
+    const rows = vitalsFromVisits([
+      { uuid: 'fahrenheit', chart: { vitals: { temperatureC: 38.5, temperatureUnit: 'F' } } },
+      { uuid: 'legacy', chart: { vitals: { temperatureC: 37 } } },
+    ]);
+    assert.equal(rows.find((row) => row.visitUuid === 'fahrenheit')?.temperatureUnit, 'F');
+    assert.equal(rows.find((row) => row.visitUuid === 'legacy')?.temperatureUnit, 'C');
+  });
 });
 
 describe('notesFromVisits', () => {

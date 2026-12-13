@@ -18,6 +18,8 @@ export interface ClinicModel {
   organizationUuid?: string | null;
   /** Explicit workflow classification, independent of doctor/staff affiliations. */
   practiceModel?: 'PERSONAL_PRACTICE' | 'ORGANIZATION' | null;
+  /** Messaging dashboard entitlement for this practice model. */
+  messagingAvailable?: boolean;
   /** Facility type: CLINIC | HOSPITAL | MOBILE_UNIT | HOME_VISIT | SATELLITE | INDEPENDENT */
   practiceType?: string | null;
   kittypPracticeId?: string | null;
@@ -47,6 +49,9 @@ export interface ClinicDoctorModel {
   experienceYears?: number | null;
   registrationNumber?: string | null;
   clinicUuid?: string | null;
+  canEditInventory?: boolean;
+  clinicOwner?: boolean;
+  canUseMessaging?: boolean;
 }
 
 export interface ClinicDoctorPatientModel {
@@ -120,6 +125,8 @@ export interface OwnerSummaryModel {
   address?: string;
   linked?: boolean;
   linkedUserUuid?: string;
+  /** Invoice-specific destination; preferred over the display phone when present. */
+  whatsappNumber?: string;
 }
 
 export interface PatientPetModel {
@@ -158,6 +165,9 @@ export interface ClinicOwnerModel {
   email?: string;
   phone?: string;
   alternatePhone?: string;
+  phoneCountryCode?: string;
+  whatsappCountryCode?: string;
+  whatsappNumber?: string;
   address?: string;
   notes?: string;
   linked: boolean;
@@ -174,6 +184,7 @@ export interface PlatformUserSearchModel {
   phone?: string;
   clinicOwnerUuid?: string;
   alreadyClient: boolean;
+  pets?: ClinicOwnerPetModel[];
 }
 
 export interface OwnerEmailLookupModel {
@@ -216,6 +227,16 @@ export interface InvoiceSummaryModel {
   currency?: string;
   petUuid?: string;
   createdAt?: string;
+  invoiceNumber?: string;
+  paymentStatus?: string;
+  paymentMode?: string;
+  paidAmount?: string;
+  balance?: string;
+  reason?: string;
+  diagnosis?: string;
+  doctorName?: string;
+  consultationDate?: string;
+  visitUuid?: string;
 }
 
 export interface ClinicalRecordModel {
@@ -286,11 +307,14 @@ export interface HealthEventModel {
 
 export interface VaccineScheduleModel {
   id: number;
+  vaccineMasterId: number;
   vaccineName: string;
   dueDate: string;
   completed?: boolean;
   completedDate?: string;
   certificateUrl?: string;
+  clinicUuid?: string | null;
+  clinicName?: string | null;
 }
 
 export interface VaccineCatalogModel {
@@ -353,12 +377,54 @@ export interface ClinicInventoryItem {
   name: string;
   category: ClinicInventoryCategory;
   quantity: number;
+  availableQuantity?: number;
   unit: string;
   reorderLevel: number;
   unitPrice: number;
   active: boolean;
+  reserved?: number;
+  eligibleQuantity?: number;
+  expiredQuantity?: number;
+  unreviewedQuantity?: number;
+  expiringSoonQuantity?: number;
+  nextExpiryDate?: string | null;
+  expiringSoon?: boolean;
+  expiryWarningDays?: number;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface ClinicInventoryBatch {
+  uuid: string;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
+  nonExpiring: boolean;
+  quantityReceived: number;
+  quantityOnHand: number;
+  availableQuantity: number;
+  reserved: number;
+  unitCost: number;
+  receivedAt?: string;
+  status?: 'EXPIRED' | 'EXPIRING_SOON' | 'ELIGIBLE' | 'UNREVIEWED' | string;
+  reviewRequired?: boolean;
+  daysToExpiry?: number | null;
+}
+
+export interface ClinicInventoryBatchRequest {
+  batchNumber?: string;
+  expiryDate?: string;
+  nonExpiring: boolean;
+  quantity: number;
+  unitCost?: number;
+  note?: string;
+}
+
+export interface ClinicInventoryBatchReviewRequest {
+  batchNumber?: string;
+  expiryDate?: string;
+  nonExpiring: boolean;
+  unitCost?: number;
+  note?: string;
 }
 
 export interface ClinicInventoryRequest {
@@ -369,6 +435,41 @@ export interface ClinicInventoryRequest {
   reorderLevel: number;
   unitPrice: number;
   active?: boolean;
+}
+
+export interface ClinicEmailActivity {
+  id: number;
+  recipientEmail: string;
+  emailType: string;
+  status: 'RESERVED' | 'ACCEPTED' | 'FAILED' | 'BLOCKED';
+  failureCode?: string | null;
+  createdAt: string;
+}
+
+export interface ClinicEmailUsage {
+  monthlyAllowance: number;
+  sentThisMonth: number;
+  reservedThisMonth: number;
+  availableCredits: number;
+  periodStart: string;
+  nextResetDate: string;
+  activities: ClinicEmailActivity[];
+  pageNumber: number;
+  pageSize: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export async function fetchClinicEmailUsage(
+  clinicUuid: string,
+  pageNumber = 0,
+  pageSize = 20
+): Promise<ClinicEmailUsage> {
+  const res = await axiosInstance.get<ApiSuccessResponse<ClinicEmailUsage>>(
+    `/clinic/${clinicUuid}/email-usage`,
+    { params: { pageNumber, pageSize } }
+  );
+  return res.data.data;
 }
 
 export async function fetchClinicReports(
@@ -384,10 +485,86 @@ export async function fetchClinicReports(
 
 export async function fetchClinicInventory(
   clinicUuid: string,
-  params: { pageNumber?: number; pageSize?: number } = {}
+  params: { pageNumber?: number; pageSize?: number; category?: string; search?: string } = {}
 ): Promise<PaginationModel<ClinicInventoryItem>> {
   const res = await axiosInstance.get<ApiSuccessResponse<PaginationModel<ClinicInventoryItem>>>(
     `/clinic/${clinicUuid}/inventory`,
+    { params }
+  );
+  return res.data.data ?? emptyPage(params.pageSize ?? 10);
+}
+
+export async function fetchClinicInventoryOptions(
+  clinicUuid: string,
+  category: string
+): Promise<ClinicInventoryItem[]> {
+  const res = await axiosInstance.get<ApiSuccessResponse<ClinicInventoryItem[]>>(
+    `/clinic/${clinicUuid}/inventory/options`,
+    { params: { category } }
+  );
+  return res.data.data ?? [];
+}
+
+export async function fetchClinicInventoryBatches(
+  clinicUuid: string,
+  itemUuid: string
+): Promise<ClinicInventoryBatch[]> {
+  const res = await axiosInstance.get<ApiSuccessResponse<ClinicInventoryBatch[]>>(
+    `/clinic/${clinicUuid}/inventory/${itemUuid}/batches`
+  );
+  return res.data.data ?? [];
+}
+
+export async function receiveClinicInventoryBatch(
+  clinicUuid: string,
+  itemUuid: string,
+  payload: ClinicInventoryBatchRequest
+): Promise<ClinicInventoryBatch> {
+  const res = await axiosInstance.post<ApiSuccessResponse<ClinicInventoryBatch>>(
+    `/clinic/${clinicUuid}/inventory/${itemUuid}/batches`,
+    payload
+  );
+  return res.data.data;
+}
+
+export async function reviewClinicInventoryBatch(
+  clinicUuid: string,
+  itemUuid: string,
+  batchUuid: string,
+  payload: ClinicInventoryBatchReviewRequest
+): Promise<ClinicInventoryBatch> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<ClinicInventoryBatch>>(
+    `/clinic/${clinicUuid}/inventory/${itemUuid}/batches/${batchUuid}`,
+    payload
+  );
+  return res.data.data;
+}
+
+export type InventoryMovementAction = 'OPENING' | 'ADJUST' | 'CONSUME' | 'RESERVE' | 'RELEASE' | 'RECEIVE' | 'REVIEW';
+
+export interface ClinicInventoryMovement {
+  uuid: string;
+  itemUuid: string;
+  itemName: string;
+  action: InventoryMovementAction;
+  quantityDelta: number;
+  quantityAfter: number;
+  note?: string | null;
+  source: 'MANUAL' | 'INVOICE';
+  invoiceUuid?: string | null;
+  invoiceNumber?: string | null;
+  actorName?: string | null;
+  createdAt?: string;
+  batchUuid?: string | null;
+  batchNumber?: string | null;
+}
+
+export async function fetchClinicInventoryMovements(
+  clinicUuid: string,
+  params: { pageNumber?: number; pageSize?: number } = {}
+): Promise<PaginationModel<ClinicInventoryMovement>> {
+  const res = await axiosInstance.get<ApiSuccessResponse<PaginationModel<ClinicInventoryMovement>>>(
+    `/clinic/${clinicUuid}/inventory/movements`,
     { params }
   );
   return res.data.data ?? emptyPage(params.pageSize ?? 10);
@@ -416,6 +593,18 @@ export async function updateClinicInventoryItem(
   return res.data.data;
 }
 
+export async function adjustClinicInventoryStock(
+  clinicUuid: string,
+  itemUuid: string,
+  payload: { direction: 'ADD' | 'REMOVE'; quantity: number; note?: string; batchUuid?: string }
+): Promise<ClinicInventoryItem> {
+  const res = await axiosInstance.post<ApiSuccessResponse<ClinicInventoryItem>>(
+    `/clinic/${clinicUuid}/inventory/${itemUuid}/stock`,
+    payload
+  );
+  return res.data.data;
+}
+
 export async function deleteClinicInventoryItem(clinicUuid: string, itemUuid: string): Promise<void> {
   await axiosInstance.delete(`/clinic/${clinicUuid}/inventory/${itemUuid}`);
 }
@@ -428,9 +617,11 @@ export interface ClinicCreateRequest {
   email?: string;
   timezone?: string;
   operatingHours?: string;
-  city?: string;
+  city?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  googlePlaceId?: string | null;
+  updateLocation?: boolean;
   profileImageUrl?: string;
 }
 
@@ -669,6 +860,8 @@ export interface StaffMemberModel {
   role?: string;
   joinedAt?: string | null;
   enabled: boolean;
+  canEditInventory?: boolean;
+  canUseMessaging?: boolean;
 }
 
 export async function inviteStaff(
@@ -678,6 +871,63 @@ export async function inviteStaff(
   const res = await axiosInstance.post<ApiSuccessResponse<StaffInviteModel>>(
     `/clinic/${clinicUuid}/staff/invite`,
     payload
+  );
+  return res.data.data;
+}
+
+export async function updateStaffInventoryAccess(
+  clinicUuid: string,
+  userUuid: string,
+  canEditInventory: boolean
+): Promise<StaffMemberModel> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<StaffMemberModel>>(
+    `/clinic/${clinicUuid}/staff/${userUuid}/inventory`,
+    { canEditInventory }
+  );
+  return res.data.data;
+}
+
+export async function updateDoctorInventoryAccess(
+  clinicUuid: string,
+  doctorUuid: string,
+  canEditInventory: boolean
+): Promise<ClinicDoctorModel> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<ClinicDoctorModel>>(
+    `/clinic/${clinicUuid}/doctors/${doctorUuid}/inventory`,
+    { canEditInventory }
+  );
+  return res.data.data;
+}
+
+export async function updateStaffMessagingAccess(
+  clinicUuid: string,
+  userUuid: string,
+  canUseMessaging: boolean
+): Promise<StaffMemberModel> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<StaffMemberModel>>(
+    `/clinic/${clinicUuid}/staff/${userUuid}/messaging`,
+    { canUseMessaging }
+  );
+  return res.data.data;
+}
+
+export async function updateDoctorMessagingAccess(
+  clinicUuid: string,
+  doctorUuid: string,
+  canUseMessaging: boolean
+): Promise<ClinicDoctorModel> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<ClinicDoctorModel>>(
+    `/clinic/${clinicUuid}/doctors/${doctorUuid}/messaging`,
+    { canUseMessaging }
+  );
+  return res.data.data;
+}
+
+export async function fetchClinicInventoryEditAccess(
+  clinicUuid: string
+): Promise<{ canEditInventory: boolean }> {
+  const res = await axiosInstance.get<ApiSuccessResponse<{ canEditInventory: boolean }>>(
+    `/clinic/${clinicUuid}/inventory/edit-access`
   );
   return res.data.data;
 }
@@ -765,7 +1015,7 @@ export async function fetchClinicPatientDetail(
 export async function fetchClinicOwners(
   clinicUuid: string,
   q?: string,
-  opts?: { by?: 'emailOrId'; pageNumber?: number; pageSize?: number }
+  opts?: { by?: 'emailOrId' | 'appointment' | 'appointmentLocal'; pageNumber?: number; pageSize?: number }
 ): Promise<PaginationModel<ClinicOwnerModel>> {
   const res = await axiosInstance.get<ApiSuccessResponse<PaginationModel<ClinicOwnerModel>>>(
     `/clinic/${clinicUuid}/owners`,
@@ -784,7 +1034,7 @@ export async function fetchClinicOwners(
 export async function searchPlatformUsers(
   clinicUuid: string,
   q: string,
-  opts?: { by?: 'emailOrId' }
+  opts?: { by?: 'emailOrId' | 'appointment' }
 ): Promise<PlatformUserSearchModel[]> {
   const query = q.trim();
   if (query.length < 3) return [];
@@ -883,6 +1133,8 @@ export async function createClinicOwner(
     lastName?: string;
     email: string;
     phone: string;
+    whatsappCountryCode?: string;
+    whatsappNumber?: string;
     alternatePhone?: string;
     address?: string;
     notes?: string;
@@ -901,6 +1153,28 @@ export async function fetchClinicOwnerProfile(
 ): Promise<ClinicOwnerProfileModel> {
   const res = await axiosInstance.get<ApiSuccessResponse<ClinicOwnerProfileModel>>(
     `/clinic/${clinicUuid}/owners/${ownerUuid}`
+  );
+  return res.data.data;
+}
+
+export async function updateClinicOwner(
+  clinicUuid: string,
+  ownerUuid: string,
+  payload: {
+    firstName: string;
+    lastName?: string;
+    email: string;
+    phone?: string;
+    whatsappCountryCode?: string;
+    whatsappNumber?: string;
+    alternatePhone?: string;
+    address?: string;
+    notes?: string;
+  }
+): Promise<ClinicOwnerModel> {
+  const res = await axiosInstance.patch<ApiSuccessResponse<ClinicOwnerModel>>(
+    `/clinic/${clinicUuid}/owners/${ownerUuid}`,
+    payload
   );
   return res.data.data;
 }
@@ -930,7 +1204,7 @@ export async function addPetToClinicOwner(
 export async function fetchClinicPets(
   clinicUuid: string,
   q?: string,
-  opts?: { by?: 'emailOrId'; pageNumber?: number; pageSize?: number }
+  opts?: { by?: 'emailOrId' | 'appointment' | 'appointmentLocal'; pageNumber?: number; pageSize?: number }
 ): Promise<PaginationModel<ClinicPetListModel>> {
   const res = await axiosInstance.get<ApiSuccessResponse<PaginationModel<ClinicPetListModel>>>(
     `/clinic/${clinicUuid}/pets`,
@@ -1005,6 +1279,18 @@ export interface VisitChartModel {
   internalNotes?: string | null;
 }
 
+export interface VisitPrescriptionPhotoModel {
+  uuid: string;
+  pageNumber: number;
+  originalFileName?: string;
+  contentType: string;
+  storedSizeBytes: number;
+  width?: number;
+  height?: number;
+  url: string;
+  createdAt?: string;
+}
+
 export interface ClinicVisitModel {
   uuid: string;
   clinicUuid: string;
@@ -1033,6 +1319,8 @@ export interface ClinicVisitModel {
   invoiceUuid?: string;
   healthEventUuid?: string;
   parentRating?: number | null;
+  bookingUuid?: string | null;
+  prescriptionPhotos?: VisitPrescriptionPhotoModel[];
 }
 
 export async function fetchClinicVisits(
@@ -1069,7 +1357,7 @@ export async function createWalkInVisit(
       phone: string;
       address?: string;
     };
-    newPet?: { name: string; species?: string; breed?: string; gender?: string };
+    newPet?: { name: string; species?: string; breed?: string; gender?: string; dateOfBirth?: string };
     reasonForVisit?: string;
     urgency?: VisitUrgency;
     doctorUuid?: string;
@@ -1223,4 +1511,34 @@ export async function markClinicVaccineGiven(
     payload ?? {}
   );
   return res.data.data;
+}
+
+export async function updateClinicVaccine(
+  clinicUuid: string,
+  petUuid: string,
+  scheduleId: number,
+  payload: {
+    vaccineMasterId: number;
+    dueDate: string;
+    completed?: boolean;
+    completedDate?: string;
+    certificateUrl?: string;
+    removeCertificate?: boolean;
+  }
+): Promise<VaccineScheduleModel> {
+  const res = await axiosInstance.put<ApiSuccessResponse<VaccineScheduleModel>>(
+    `/clinic/${clinicUuid}/pets/${petUuid}/vaccines/${scheduleId}`,
+    payload
+  );
+  return res.data.data;
+}
+
+export async function deleteClinicVaccine(
+  clinicUuid: string,
+  petUuid: string,
+  scheduleId: number
+): Promise<void> {
+  await axiosInstance.delete(
+    `/clinic/${clinicUuid}/pets/${petUuid}/vaccines/${scheduleId}`
+  );
 }

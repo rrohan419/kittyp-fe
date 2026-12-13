@@ -7,6 +7,44 @@ export interface VaccineDueModel {
   dueDate: string;
 }
 
+export interface ParentVaccinationModel {
+  id: number;
+  vaccineMasterId: number | null;
+  vaccineName: string | null;
+  dueDate: string | null;
+  completed: boolean;
+  completedDate: string | null;
+  clinicUuid: string | null;
+  clinicName: string | null;
+  hasCertificate: boolean;
+  hasOverlap: boolean;
+}
+
+export interface ParentVaccinationPage {
+  records: ParentVaccinationModel[];
+  page: number;
+  totalPages: number;
+  totalRecords: number;
+  clinics: { uuid: string | null; name: string | null }[];
+}
+
+export async function fetchParentVaccinations(
+  petUuid: string, completed: boolean, clinic: string, page: number,
+): Promise<ParentVaccinationPage> {
+  const res = await axiosInstance.get<ApiSuccessResponse<ParentVaccinationPage>>(
+    `/pet/${encodeURIComponent(petUuid)}/vaccinations/page`,
+    { params: { completed, clinic, page, size: 10 } }
+  );
+  return res.data.data;
+}
+
+export async function fetchVaccinationCertificate(petUuid: string, scheduleId: number): Promise<string> {
+  const res = await axiosInstance.get<ApiSuccessResponse<string>>(
+    `/pet/${encodeURIComponent(petUuid)}/vaccinations/${scheduleId}/certificate`
+  );
+  return res.data.data;
+}
+
 export interface ActiveNutritionPlanModel {
   uuid: string;
   planName: string;

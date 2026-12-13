@@ -16,7 +16,7 @@ import {
 } from '@/services/clinicService';
 import { setPendingClinicPinned } from '@/utils/activeClinic';
 import { toast } from 'sonner';
-import { notifyInviteAddressed } from '@/components/portal/PortalNotifications';
+import { requestNotificationRefresh } from '@/services/notificationService';
 import { ROLES, hasAnyRole } from '@/utils/roles';
 import { parseApiErrorMessage } from '@/utils/validation';
 import { fetchMyDoctorProfile, isPracticeReady, statusLabel } from '@/services/doctorVerificationService';
@@ -85,7 +85,7 @@ export default function ClinicInviteAccept() {
         dispatch(setActiveClinic(clinicUuid));
       }
       toast.success('You joined the clinic');
-      notifyInviteAddressed();
+      requestNotificationRefresh();
       navigate('/doctor/appointments');
     } catch (err: unknown) {
       const ax = err as { response?: { data?: unknown }; message?: string };
@@ -107,7 +107,7 @@ export default function ClinicInviteAccept() {
     try {
       await rejectInvite(token);
       toast.success('Invite declined — the clinic has been notified');
-      notifyInviteAddressed();
+      requestNotificationRefresh();
       navigate('/doctor');
     } catch (err: unknown) {
       const ax = err as { response?: { data?: unknown }; message?: string };

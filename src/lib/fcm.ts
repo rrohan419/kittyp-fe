@@ -54,7 +54,10 @@ export async function requestFcmPermissionAndToken(): Promise<string | null> {
 
     // Get FCM token with serviceWorkerRegistration option
     try {
-      const tokenOptions: any = {
+      const tokenOptions: {
+        serviceWorkerRegistration: ServiceWorkerRegistration;
+        vapidKey?: string;
+      } = {
         serviceWorkerRegistration: registration
       };
       
@@ -107,8 +110,8 @@ export async function subscribeToForegroundMessages(
     const unsubscribe = onMessage(messaging, (payload) => {
       const { notification, data } = payload;
       callback({
-        title: notification?.title,
-        body: notification?.body,
+        title: notification?.title || data?.title,
+        body: notification?.body || data?.body,
         icon: notification?.icon,
         data,
       });

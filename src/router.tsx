@@ -60,6 +60,7 @@ import DoctorMessages from './pages/DoctorMessages';
 import DoctorAnalytics from './pages/DoctorAnalytics';
 import DoctorSettings from './pages/DoctorSettings';
 import DoctorWhatsApp from './pages/DoctorWhatsApp';
+import MessagingPage from './pages/MessagingPage';
 
 // Clinic Portal
 import { ClinicLayout } from './pages/clinic/ClinicLayout';
@@ -75,6 +76,7 @@ import ClinicInventory from './pages/clinic/ClinicInventory';
 import ClinicStaff from './pages/clinic/ClinicStaff';
 import ClinicReports from './pages/clinic/ClinicReports';
 import ClinicSettings from './pages/clinic/ClinicSettings';
+import ClinicEmailUsage from './pages/clinic/ClinicEmailUsage';
 import ClinicWhatsApp from './pages/clinic/ClinicWhatsApp';
 import ClinicInvoices from './pages/clinic/ClinicInvoices';
 import ClinicRetention from './pages/clinic/ClinicRetention';
@@ -86,6 +88,7 @@ import { ParentLayout } from './pages/parent/ParentLayout';
 import ParentHome from './pages/parent/ParentHome';
 import PetDashboardPage from './pages/parent/PetDashboardPage';
 import { RoleGuard } from './components/auth/RoleGuard';
+import { PublicHomeGate } from './components/auth/PublicHomeGate';
 import { ROLES } from './utils/roles';
 import DoctorBlog from './pages/DoctorBlog';
 import DoctorArticleEditor from './pages/DoctorArticleEditor';
@@ -106,7 +109,7 @@ export const router = createBrowserRouter(
       children: [
         {
           index: true,
-          element: <PageTransition><Index /></PageTransition>,
+          element: <PublicHomeGate><PageTransition><Index /></PageTransition></PublicHomeGate>,
         },
         {
           path: "products",
@@ -383,6 +386,10 @@ export const router = createBrowserRouter(
               element: <PageTransition><DoctorArticleEditor /></PageTransition>,
             },
             {
+              path: "inventory",
+              element: <PageTransition><ClinicInventory /></PageTransition>,
+            },
+            {
               path: "invoices",
               element: <PageTransition><DoctorInvoices /></PageTransition>,
             },
@@ -397,6 +404,14 @@ export const router = createBrowserRouter(
             {
               path: "settings",
               element: <PageTransition><DoctorSettings /></PageTransition>,
+            },
+            {
+              path: "messaging",
+              element: <PageTransition><MessagingPage /></PageTransition>,
+            },
+            {
+              path: "email-usage",
+              element: <PageTransition><ClinicEmailUsage /></PageTransition>,
             },
             {
               path: "whatsapp",
@@ -505,6 +520,18 @@ export const router = createBrowserRouter(
               element: (
                 <RoleGuard allowed={[ROLES.CLINIC_ADMIN]}>
                   <PageTransition><ClinicSettings /></PageTransition>
+                </RoleGuard>
+              ),
+            },
+            {
+              path: "messaging",
+              element: <PageTransition><MessagingPage /></PageTransition>,
+            },
+            {
+              path: "email-usage",
+              element: (
+                <RoleGuard allowed={[ROLES.CLINIC_ADMIN]}>
+                  <PageTransition><ClinicEmailUsage /></PageTransition>
                 </RoleGuard>
               ),
             },

@@ -71,7 +71,7 @@ export const MultiPetHealthDashboard: React.FC<MultiPetHealthDashboardProps> = (
               <TabsContent value="timeline"><PetHealthTimeline petId={selectedPet.uuid} petName={selectedPet.name} /></TabsContent>
               <TabsContent value="digest"><WeeklyDigestWidget pet={selectedPet} /></TabsContent>
               <TabsContent value="badges"><PetBadges petName={selectedPet.name} /></TabsContent>
-              <TabsContent value="notifications"><NotificationSettings /></TabsContent>
+              <TabsContent value="notifications"><NotificationSettings petUuid={selectedPet.uuid} /></TabsContent>
             </Tabs>
           ) : (
             <Card><CardContent className="py-12 text-center"><Heart className="mx-auto mb-4 h-16 w-16 text-muted-foreground opacity-50" /><h3 className="mb-2 text-xl font-semibold">No pets registered</h3><p className="text-muted-foreground">Add a pet to view its live health timeline.</p></CardContent></Card>

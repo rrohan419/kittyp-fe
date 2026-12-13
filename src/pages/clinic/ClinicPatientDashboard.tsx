@@ -16,6 +16,7 @@ import {
 import { PrescriptionsTab } from '@/components/chart/PrescriptionsTab';
 import { parsePatientDashboardTab } from '@/components/chart/chartTabs';
 import { prescriptionsFromVisits } from '@/components/chart/prescriptionsFromVisits';
+import { formatPetWeight } from '@/utils/formatPetWeight';
 import { useActiveClinic } from '@/hooks/useActiveClinic';
 import {
   ClinicPetMedicalProfileModel,
@@ -143,7 +144,7 @@ export default function ClinicPatientDashboard() {
       return;
     }
     if (!canEditVisitChart(openVisit)) {
-      toast.error('Prescription can no longer be edited. More than one hour has passed since checkout.');
+      toast.error('Chart can no longer be edited after treatment is finished.');
       return;
     }
     setRxSaving(true);
@@ -275,7 +276,11 @@ export default function ClinicPatientDashboard() {
               </div>
               <div>
                 <dt className="text-muted-foreground text-xs mb-1">Weight</dt>
-                <dd className="font-medium">{pet.weight || '—'}</dd>
+                <dd className="font-medium">
+                  {formatPetWeight(pet.weight)
+                    ? `${formatPetWeight(pet.weight)} kg`
+                    : '—'}
+                </dd>
               </div>
               <div className="col-span-2">
                 <dt className="text-muted-foreground text-xs mb-1">Microchip</dt>
@@ -451,7 +456,7 @@ export default function ClinicPatientDashboard() {
                 dateOfBirth: pet.dateOfBirth,
                 species: pet.species,
                 breed: pet.breed,
-                weight: pet.weight,
+                weight: formatPetWeight(pet.weight) || undefined,
                 ownerName: owner?.name || pet.ownerName,
               }}
               clinicUuid={clinicUuid}
@@ -460,10 +465,11 @@ export default function ClinicPatientDashboard() {
               thisVisit={
                 openVisitForRx
                   ? {
-                      uuid: openVisitForRx.uuid,
-                      doctorName: openVisitForRx.doctorName,
-                      date: openVisitForRx.startedAt || openVisitForRx.createdAt,
-                    }
+                    uuid: openVisitForRx.uuid,
+                    doctorName: openVisitForRx.doctorName,
+                    date: openVisitForRx.startedAt || openVisitForRx.createdAt,
+                    prescriptionPhotos: openVisitForRx.prescriptionPhotos,
+                  }
                   : null
               }
             />
@@ -493,21 +499,62 @@ export default function ClinicPatientDashboard() {
 
         <TabsContent value="invoices" className="mt-4 space-y-3">
           {profile.invoices.length ? (
-            profile.invoices.map((inv) => (
-              <Card key={inv.uuid} className="border-0 shadow-sm">
-                <CardContent className="p-4 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-medium">
-                      {inv.currency || 'INR'} {inv.amount ?? '—'}
-                    </p>
+            profile.invoices.map((inv) => {
+              const balance = Number(inv.balance ?? 0);
+              const payment = (inv.paymentStatus || '').toUpperCase();
+              const dateRaw = inv.consultationDate || inv.createdAt;
+              return (
+                <Card key={inv.uuid} className="border-0 shadow-sm">
+                  <CardContent className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-medium">
+                          {inv.invoiceNumber ? `#${inv.invoiceNumber} · ` : ''}
+                          {inv.currency || 'INR'} {inv.amount ?? '—'}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {dateRaw ? format(parseISO(dateRaw), 'MMM d, yyyy') : '—'}
+                          {inv.doctorName ? ` · Dr. ${inv.doctorName.replace(/^Dr\.?\s*/i, '')}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        {inv.paymentStatus ? (
+                          <Badge
+                            variant="outline"
+                            className={
+                              payment === 'PAID'
+                                ? 'border-emerald-400 text-emerald-700'
+                                : 'border-amber-400 text-amber-700'
+                            }
+                          >
+                            {inv.paymentStatus.replace(/_/g, ' ')}
+                          </Badge>
+                        ) : null}
+                        {inv.status && inv.status.toUpperCase() !== payment ? (
+                          <Badge variant="outline">{inv.status}</Badge>
+                        ) : null}
+                      </div>
+                    </div>
+                    {inv.reason || inv.diagnosis ? (
+                      <p className="text-xs text-muted-foreground">
+                        {[inv.reason && `Reason: ${inv.reason}`, inv.diagnosis && `Diagnosis: ${inv.diagnosis}`]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    ) : null}
                     <p className="text-xs text-muted-foreground">
-                      {inv.createdAt ? format(parseISO(inv.createdAt), 'MMM d, yyyy') : '—'}
+                      {[
+                        inv.paidAmount != null && `Paid ${inv.currency || 'INR'} ${inv.paidAmount}`,
+                        balance > 0 && `Balance due ${inv.currency || 'INR'} ${inv.balance}`,
+                        inv.paymentMode && `Mode: ${inv.paymentMode.replace(/_/g, ' ')}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </p>
-                  </div>
-                  <Badge variant="outline">{inv.status || '—'}</Badge>
-                </CardContent>
-              </Card>
-            ))
+                  </CardContent>
+                </Card>
+              );
+            })
           ) : (
             <EmptyTab label="Invoices" />
           )}

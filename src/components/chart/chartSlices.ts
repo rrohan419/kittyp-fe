@@ -1,5 +1,7 @@
 import type { VisitChartModel } from '@/services/clinicService';
-import { EMPTY_NOTES, EMPTY_VITALS, type ChartNotesSlice, type ChartVitalsSlice } from './chartTabs';
+import { formatPetWeight } from '@/utils/formatPetWeight';
+import { EMPTY_NOTES, type ChartNotesSlice, type ChartVitalsSlice } from './chartTabs';
+import { temperatureFromVitals } from './temperature';
 
 type VisitWithChart = {
   chart?: VisitChartModel | null;
@@ -10,11 +12,11 @@ export function chartSlicesFromVisit(visit: VisitWithChart): {
   notes: ChartNotesSlice;
   plan: string;
 } {
-  const vitals = visit.chart?.vitals as { weightKg?: number; temperatureC?: number } | undefined;
+  const vitals = visit.chart?.vitals;
   return {
     vitals: {
-      weightKg: vitals?.weightKg != null ? String(vitals.weightKg) : EMPTY_VITALS.weightKg,
-      temperatureC: vitals?.temperatureC != null ? String(vitals.temperatureC) : EMPTY_VITALS.temperatureC,
+      weightKg: formatPetWeight(vitals?.weightKg),
+      ...temperatureFromVitals(vitals),
     },
     notes: {
       examinationNotes: visit.chart?.examinationNotes || EMPTY_NOTES.examinationNotes,

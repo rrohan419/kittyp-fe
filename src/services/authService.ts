@@ -6,6 +6,7 @@ import { setUser } from '@/module/slice/AuthSlice';
 import { fetchUserDetail } from "./UserService";
 import { TokenResponse } from "@react-oauth/google";
 import { SignupRole } from "@/utils/roles";
+import { parseApiErrorMessage } from "@/utils/validation";
 import { clearAuthStorage, getAuthItem, setAuthItem } from "@/utils/authStorage";
 
 interface SignupData {
@@ -74,6 +75,8 @@ export interface UserProfile {
   enabled: boolean;
   phoneCountryCode: string;
   phoneNumber: string;
+  whatsappCountryCode?: string | null;
+  whatsappNumber?: string | null;
   age?: number | null;
   uuid: string;
   createdAt: string;
@@ -121,7 +124,6 @@ async function postSignup(path: string, data: unknown) {
   });
   if (!response.ok) {
     const text = await response.text();
-    const { parseApiErrorMessage } = await import('@/utils/validation');
     throw new Error(parseApiErrorMessage(text, 'Signup failed. Please try again.'));
   }
   return response.json();
@@ -137,6 +139,7 @@ export const socialSso = async (tokenResponse: TokenResponse) => {
   try {
     const response = await fetch(`${API_BASE_URL}/auth/social-sso`, {
       method: "POST",
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
       },
@@ -172,7 +175,9 @@ export const login = async (data: AuthData): Promise<{ token: string; roles: str
 
   try {
     // Step 1: Login to get token
-    const loginResponse = await axiosInstance.post<WrappedJwtResponse>('/auth/signin', data);
+    const loginResponse = await axiosInstance.post<WrappedJwtResponse>('/auth/signin', data, {
+      withCredentials: true,
+    });
 
     const { token, roles } = loginResponse.data.data; // <-- This is JwtResponseModel
 
@@ -182,6 +187,22 @@ export const login = async (data: AuthData): Promise<{ token: string; roles: str
     return { token, roles };
   } catch (error: any) {
     throw new Error(error?.response?.data?.message || 'Login or user fetch failed.');
+  }
+};
+
+/** Revokes the refresh token server-side and clears its cookie. Best effort. */
+export const logoutRequest = async (fcmToken?: string | null): Promise<void> => {
+  if (fcmToken) {
+    try {
+      await axiosInstance.delete('/user/fcm-token', { data: { token: fcmToken } });
+    } catch {
+      /* local logout still proceeds */
+    }
+  }
+  try {
+    await axiosInstance.post('/auth/logout', null, { withCredentials: true });
+  } catch {
+    /* local logout proceeds regardless */
   }
 };
 

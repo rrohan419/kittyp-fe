@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { addDays, format, startOfDay } from 'date-fns';
-import { FileSpreadsheet, Plus, Trash2, FileDown, ExternalLink, Send, Banknote, CheckCircle } from 'lucide-react';
+import { FileSpreadsheet, FileDown, ExternalLink, Send, Banknote, CheckCircle, Pencil, Search, X, ReceiptText, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -18,25 +18,25 @@ import {
 import { toast } from 'sonner';
 import {
   ConsultationInvoice,
-  ITEM_TYPE_OPTIONS,
   InvoiceFromVisitState,
-  TreatmentItemType,
   TreatmentLineItem,
   createClinicInvoice,
+  draftFormFromInvoice,
   fetchClinicInvoicePdfUrl,
   fetchClinicInvoices,
   generateClinicInvoicePdf,
   markClinicInvoicePaid,
   sendClinicInvoiceWhatsApp,
+  updateClinicInvoice,
 } from '@/services/invoiceService';
 import { fetchClinicPetMedicalProfile, fetchClinicVisits } from '@/services/clinicService';
 import { formatInr } from '@/services/availabilityService';
 import { useActiveClinic } from '@/hooks/useActiveClinic';
-import { useAppSelector } from '@/module/store/hooks';
-import { hasRole, ROLES } from '@/utils/roles';
-import { collectInvoicePayment, isInvoiceUnpaid, toastInvoicePaymentError } from '@/utils/collectInvoicePayment';
+import { collectInvoicePayment, isInvoiceUnpaid, SHOW_COLLECT_PAYMENT, toastInvoicePaymentError } from '@/utils/collectInvoicePayment';
+import { formatPetWeight } from '@/utils/formatPetWeight';
+import { InvoiceLineEditor, apiErrorMessage, prepareInventoryLines, useInventoryCatalog } from '@/components/invoice/InvoiceLineEditor';
 import { MarkInvoicePaidDialog } from '@/components/invoice/MarkInvoicePaidDialog';
-import { WhatsAppSendGate } from '@/components/invoice/WhatsAppSendGate';
+import { InvoicePdfDialog } from '@/components/invoice/InvoicePdfDialog';
 import { ListPager } from '@/components/ui/ListPager';
 
 const emptyItem = (): TreatmentLineItem => ({
@@ -55,9 +55,8 @@ export default function ClinicInvoices() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const hydratedRef = useRef<string | null>(null);
-  const { clinicUuid, clinic, loading: clinicLoading } = useActiveClinic();
-  const user = useAppSelector((s) => s.authReducer.user);
-  const canConfigureWhatsApp = hasRole(user?.roles, ROLES.CLINIC_ADMIN);
+  const { clinicUuid, clinic } = useActiveClinic();
+  const catalog = useInventoryCatalog(clinicUuid);
 
   const [items, setItems] = useState<TreatmentLineItem[]>([emptyItem()]);
   const [petName, setPetName] = useState('');
@@ -79,9 +78,20 @@ export default function ClinicInvoices() {
   const [invoicePage, setInvoicePage] = useState(1);
   const [invoiceTotal, setInvoiceTotal] = useState(0);
   const [invoicePages, setInvoicePages] = useState(0);
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [invoiceListLoading, setInvoiceListLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
   const [busyUuid, setBusyUuid] = useState<string | null>(null);
+  const [previewInvoiceUuid, setPreviewInvoiceUuid] = useState<string | null>(null);
+
+  const fetchPreviewUrl = useCallback(
+    (uuid: string) => {
+      if (!clinicUuid) return Promise.reject(new Error('No clinic'));
+      return fetchClinicInvoicePdfUrl(clinicUuid, uuid);
+    },
+    [clinicUuid]
+  );
   const [markPaidInvoice, setMarkPaidInvoice] = useState<ConsultationInvoice | null>(null);
   const [hydrating, setHydrating] = useState(false);
   const [linkClinicUuid, setLinkClinicUuid] = useState<string | undefined>();
@@ -89,6 +99,9 @@ export default function ClinicInvoices() {
   const [linkVisitUuid, setLinkVisitUuid] = useState<string | undefined>();
   const [petWeight, setPetWeight] = useState('');
   const [fromVisitBanner, setFromVisitBanner] = useState(false);
+  const [editingInvoiceUuid, setEditingInvoiceUuid] = useState<string | null>(null);
+  const [editingInvoiceNumber, setEditingInvoiceNumber] = useState<string | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
 
   const applyFromVisit = (from: InvoiceFromVisitState) => {
     if (from.petName) setPetName(from.petName);
@@ -101,7 +114,7 @@ export default function ClinicInvoices() {
     if (from.diagnosis) setDiagnosis(from.diagnosis);
     if (from.doctorNotes) setDoctorNotes(from.doctorNotes);
     if (from.nextVisitNotes) setNextVisitNotes(from.nextVisitNotes);
-    if (from.petWeight) setPetWeight(from.petWeight);
+    if (from.petWeight) setPetWeight(formatPetWeight(from.petWeight));
     if (from.clinicUuid) setLinkClinicUuid(from.clinicUuid);
     if (from.petUuid) setLinkPetUuid(from.petUuid);
     if (from.visitUuid) setLinkVisitUuid(from.visitUuid);
@@ -116,8 +129,9 @@ export default function ClinicInvoices() {
       if (pet?.name) setPetName((prev) => prev || pet.name);
       if (pet?.breed) setPetBreed((prev) => prev || pet.breed || '');
       if (pet?.species) setPetSpecies((prev) => prev || pet.species || '');
-      if (pet?.weight) setPetWeight((prev) => prev || pet.weight || '');
+      if (pet?.weight) setPetWeight((prev) => prev || formatPetWeight(pet.weight));
       if (owner?.name) setOwnerName((prev) => prev || owner.name);
+      if (owner?.whatsappNumber) setOwnerPhone(owner.whatsappNumber);
       if (owner?.phone) setOwnerPhone((prev) => prev || owner.phone || '');
       if (owner?.email) setOwnerEmail((prev) => prev || owner.email || '');
       if (pet?.ownerName) setOwnerName((prev) => prev || pet.ownerName);
@@ -164,8 +178,8 @@ export default function ClinicInvoices() {
               diagnosis: visit.chart?.assessment || undefined,
               doctorNotes: visit.chart?.plan || undefined,
               nextVisitNotes: visit.chart?.nextVisitNotes || undefined,
-              petWeight: String(
-                (visit.chart?.vitals as { weightKg?: number } | undefined)?.weightKg ?? ''
+              petWeight: formatPetWeight(
+                (visit.chart?.vitals as { weightKg?: number } | undefined)?.weightKg
               ) || undefined,
             };
           } else {
@@ -188,15 +202,16 @@ export default function ClinicInvoices() {
     })();
   }, [location.state, location.pathname, location.search, navigate, searchParams, clinicUuid]);
 
-  const load = async (page = invoicePage) => {
+  const load = useCallback(async (page = 1, search = invoiceSearch) => {
     if (!clinicUuid) {
       setInvoices([]);
       setInvoiceTotal(0);
       setInvoicePages(0);
       return;
     }
+    setInvoiceListLoading(true);
     try {
-      const result = await fetchClinicInvoices(clinicUuid, page, INVOICE_PAGE_SIZE);
+      const result = await fetchClinicInvoices(clinicUuid, page, INVOICE_PAGE_SIZE, search);
       setInvoices(result.models ?? []);
       setInvoiceTotal(result.totalElements ?? 0);
       setInvoicePages(result.totalPages ?? 0);
@@ -205,29 +220,22 @@ export default function ClinicInvoices() {
       setInvoices([]);
       setInvoiceTotal(0);
       setInvoicePages(0);
+    } finally {
+      setInvoiceListLoading(false);
     }
-  };
+  }, [clinicUuid, invoiceSearch]);
 
   useEffect(() => {
-    void load(1);
-  }, [clinicUuid]);
+    const timer = window.setTimeout(() => void load(1, invoiceSearch), 250);
+    return () => window.clearTimeout(timer);
+  }, [load, invoiceSearch]);
 
   useEffect(() => {
     const invoiceQ = searchParams.get('invoice');
     if (!invoiceQ || hydratedRef.current === `invoice:${invoiceQ}`) return;
     if (!clinicUuid) return;
     hydratedRef.current = `invoice:${invoiceQ}`;
-    void (async () => {
-      setBusyUuid(invoiceQ);
-      try {
-        const url = await fetchClinicInvoicePdfUrl(clinicUuid, invoiceQ);
-        window.open(url, '_blank');
-      } catch {
-        toast.error('PDF not available yet — generate it first');
-      } finally {
-        setBusyUuid(null);
-      }
-    })();
+    setPreviewInvoiceUuid(invoiceQ);
   }, [searchParams, clinicUuid]);
 
   const orderedInvoices = invoices;
@@ -243,10 +251,6 @@ export default function ClinicInvoices() {
   const grandTotal = Math.max(0, subtotal - discountNum + tax);
   const paidNum = Number(paidAmount) || 0;
   const balance = Math.max(0, grandTotal - paidNum);
-
-  const updateItem = (index: number, patch: Partial<TreatmentLineItem>) => {
-    setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
-  };
 
   const resetForm = () => {
     setItems([emptyItem()]);
@@ -269,7 +273,37 @@ export default function ClinicInvoices() {
     setLinkPetUuid(undefined);
     setLinkVisitUuid(undefined);
     setFromVisitBanner(false);
+    setEditingInvoiceUuid(null);
+    setEditingInvoiceNumber(null);
     hydratedRef.current = null;
+  };
+
+  const beginEdit = (inv: ConsultationInvoice) => {
+    const draft = draftFormFromInvoice(inv);
+    setItems(draft.items.length ? draft.items : [emptyItem()]);
+    setPetName(draft.petName);
+    setPetBreed(draft.petBreed);
+    setPetSpecies(draft.petSpecies);
+    setPetWeight(draft.petWeight);
+    setOwnerName(draft.ownerName);
+    setOwnerPhone(draft.ownerPhone);
+    setOwnerEmail(draft.ownerEmail);
+    setReason(draft.reason);
+    setDiagnosis(draft.diagnosis);
+    setDoctorNotes(draft.doctorNotes);
+    setNextVisitNotes(draft.nextVisitNotes);
+    setDiscount(draft.discount);
+    setCgst(draft.cgst);
+    setSgst(draft.sgst);
+    setPaidAmount(draft.paidAmount);
+    setPaymentMode(draft.paymentMode);
+    setLinkPetUuid(draft.petUuid);
+    setLinkVisitUuid(draft.visitUuid);
+    setLinkClinicUuid(clinicUuid || undefined);
+    setFromVisitBanner(false);
+    setEditingInvoiceUuid(inv.uuid);
+    setEditingInvoiceNumber(inv.invoiceNumber || null);
+    requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
 
   const createDraft = async (e: React.FormEvent, withWhatsApp: boolean) => {
@@ -283,10 +317,16 @@ export default function ClinicInvoices() {
       toast.error('Owner phone is required to send on WhatsApp');
       return;
     }
-    if (!items.length || items.some((i) => !i.description.trim())) {
-      toast.error('Add at least one line item with a description');
+    if (!clinicUuid) {
+      toast.error('Select a clinic first');
       return;
     }
+    const prepared = prepareInventoryLines(items, catalog.items, clinicUuid);
+    if (!prepared) return;
+    await submitDraft(prepared, withWhatsApp);
+  };
+
+  const submitDraft = async (billedItems: TreatmentLineItem[], withWhatsApp: boolean) => {
     if (!clinicUuid) {
       toast.error('Select a clinic first');
       return;
@@ -294,8 +334,8 @@ export default function ClinicInvoices() {
     submittingRef.current = true;
     setLoading(true);
     try {
-      const result = await createClinicInvoice(clinicUuid, {
-        items: items.map((item) => ({
+      const payload = {
+        items: billedItems.map((item) => ({
           ...item,
           total: Number(item.quantity) * Number(item.unitPrice),
         })),
@@ -325,20 +365,38 @@ export default function ClinicInvoices() {
         paymentStatus: paidNum <= 0 ? 'UNPAID' : balance <= 0 ? 'PAID' : 'PARTIAL',
         generatePdf: withWhatsApp,
         sendWhatsApp: withWhatsApp,
-      });
-      const created = result.invoice;
-      if (withWhatsApp && result.whatsappSent) {
-        toast.success(`Invoice ${created.invoiceNumber || ''} sent on WhatsApp`);
-      } else if (withWhatsApp) {
-        toast.warning(
-          `Invoice ${created.invoiceNumber || ''} saved. ${
-            result.whatsappError || 'WhatsApp is not configured — use the WhatsApp button on the invoice row when ready.'
-          }`
-        );
+      };
+      if (editingInvoiceUuid) {
+        const updated = await updateClinicInvoice(clinicUuid, editingInvoiceUuid, payload);
+        if (withWhatsApp) {
+          try {
+            await sendClinicInvoiceWhatsApp(clinicUuid, updated.uuid);
+            toast.success(`Invoice ${updated.invoiceNumber || ''} sent on WhatsApp`);
+          } catch (sendErr: unknown) {
+            toast.warning(
+              `Invoice ${updated.invoiceNumber || ''} updated. ${apiErrorMessage(sendErr, 'WhatsApp could not be sent.')}`
+            );
+          }
+        } else {
+          toast.success('Draft invoice updated');
+        }
       } else {
-        toast.success('Draft invoice created');
+        const result = await createClinicInvoice(clinicUuid, payload);
+        const created = result.invoice;
+        if (withWhatsApp && result.whatsappSent) {
+          toast.success(`Invoice ${created.invoiceNumber || ''} sent on WhatsApp`);
+        } else if (withWhatsApp) {
+          toast.warning(
+            `Invoice ${created.invoiceNumber || ''} saved. ${
+              result.whatsappError || 'WhatsApp is not configured — use the WhatsApp button on the invoice row when ready.'
+            }`
+          );
+        } else {
+          toast.success('Draft invoice created');
+        }
       }
       resetForm();
+      catalog.reload();
       await load();
     } catch (err: unknown) {
       const ax = err as {
@@ -363,35 +421,30 @@ export default function ClinicInvoices() {
     setBusyUuid(uuid);
     try {
       await generateClinicInvoicePdf(clinicUuid, uuid);
-      const url = await fetchClinicInvoicePdfUrl(clinicUuid, uuid);
-      window.open(url, '_blank');
       toast.success('PDF ready');
+      catalog.reload();
       await load();
-    } catch {
-      toast.error('Could not generate PDF');
+      setPreviewInvoiceUuid(uuid);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not generate PDF'));
     } finally {
       setBusyUuid(null);
     }
   };
 
-  const onViewPdf = async (uuid: string) => {
-    if (!clinicUuid) return;
-    setBusyUuid(uuid);
-    try {
-      const url = await fetchClinicInvoicePdfUrl(clinicUuid, uuid);
-      window.open(url, '_blank');
-    } catch {
-      toast.error('PDF not available yet — generate it first');
-    } finally {
-      setBusyUuid(null);
-    }
+  const onViewPdf = (uuid: string) => {
+    setPreviewInvoiceUuid(uuid);
   };
 
   const onSendWhatsApp = async (uuid: string) => {
     if (!clinicUuid) return;
+    const resendConfirmed = window.confirm(
+      'Send this invoice on WhatsApp now? Click Cancel if it may already have been sent.'
+    );
+    if (!resendConfirmed) return;
     setBusyUuid(uuid);
     try {
-      const sent = await sendClinicInvoiceWhatsApp(clinicUuid, uuid);
+      const sent = await sendClinicInvoiceWhatsApp(clinicUuid, uuid, resendConfirmed);
       toast.success(`Invoice ${sent.invoiceNumber || ''} sent on WhatsApp`);
       await load();
     } catch (err: unknown) {
@@ -432,6 +485,7 @@ export default function ClinicInvoices() {
       await markClinicInvoicePaid(clinicUuid, markPaidInvoice.uuid, { paymentMode, transactionId });
       toast.success('Marked as paid. PDF updated.');
       setMarkPaidInvoice(null);
+      catalog.reload();
       await load();
     } catch (error) {
       toastInvoicePaymentError(error);
@@ -440,16 +494,13 @@ export default function ClinicInvoices() {
     }
   };
 
-  const whatsappChecking = clinicLoading;
-  const whatsappBlocked = clinic?.whatsappConfigured !== true;
-
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Clinic invoices</h1>
         <p className="text-sm text-muted-foreground mt-1">
           {clinic?.name ? `${clinic.name} · ` : ''}
-          Create invoices for clinic visits. WhatsApp sends the PDF now. The invoice email goes out when it is paid.
+          Create invoices for clinic visits. Kittyp sends the PDF from its WhatsApp account. The invoice email goes out when it is paid.
         </p>
       </div>
 
@@ -461,13 +512,18 @@ export default function ClinicInvoices() {
         </div>
       )}
 
-      <Card className="border-0 shadow-sm">
+      <Card ref={formRef} className="border-0 shadow-sm">
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
-            <FileSpreadsheet className="h-4 w-4" /> Create treatment invoice
+            <FileSpreadsheet className="h-4 w-4" />{' '}
+            {editingInvoiceUuid
+              ? `Edit draft ${editingInvoiceNumber || ''}`.trim()
+              : 'Create treatment invoice'}
           </CardTitle>
           <CardDescription>
-            Capture services, medicines, and visit details. Billing staff can generate the PDF after.
+            {editingInvoiceUuid
+              ? 'Update this draft. The invoice number stays the same.'
+              : 'Capture services, medicines, and visit details. Billing staff can generate the PDF after.'}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -515,81 +571,15 @@ export default function ClinicInvoices() {
               </div>
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label>Line items</Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setItems((prev) => [...prev, emptyItem()])}
-                >
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Add item
-                </Button>
-              </div>
-              {items.map((item, index) => (
-                <div
-                  key={index}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-3 rounded-lg border border-border"
-                >
-                  <div className="sm:col-span-3">
-                    <Select
-                      value={item.itemType}
-                      onValueChange={(v) => updateItem(index, { itemType: v as TreatmentItemType })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {ITEM_TYPE_OPTIONS.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="sm:col-span-4">
-                    <Input
-                      placeholder="Description"
-                      value={item.description}
-                      onChange={(e) => updateItem(index, { description: e.target.value })}
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      placeholder="Qty"
-                      value={item.quantity}
-                      onChange={(e) => updateItem(index, { quantity: Number(e.target.value) })}
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <Input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      placeholder="Rate ₹"
-                      value={item.unitPrice}
-                      onChange={(e) => updateItem(index, { unitPrice: Number(e.target.value) })}
-                    />
-                  </div>
-                  <div className="sm:col-span-1 flex items-center justify-end">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      disabled={items.length === 1}
-                      onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
-                    >
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <InvoiceLineEditor
+              items={items}
+              clinicUuid={clinicUuid}
+              catalog={catalog.items}
+              catalogLoading={catalog.loading}
+              catalogError={catalog.error}
+              onRetryCatalog={() => void catalog.reload()}
+              onChange={setItems}
+            />
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-2">
@@ -655,65 +645,123 @@ export default function ClinicInvoices() {
 
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={loading || hydrating} variant="outline">
-                {loading ? 'Saving…' : 'Save draft'}
+                {loading ? 'Saving…' : editingInvoiceUuid ? 'Update draft' : 'Save draft'}
               </Button>
-              <WhatsAppSendGate blocked={whatsappBlocked} checking={whatsappChecking} configureTo={canConfigureWhatsApp ? '/clinic/whatsapp' : undefined}>
-                <Button
-                  type="button"
-                  disabled={loading || hydrating || whatsappBlocked}
-                  onClick={(e) => void createDraft(e, true)}
-                >
-                  <Send className="h-4 w-4 mr-1.5" />
-                  {loading ? 'Sending…' : 'Save and send WhatsApp'}
+              <Button
+                type="button"
+                disabled={loading || hydrating}
+                onClick={(e) => void createDraft(e, true)}
+              >
+                <Send className="h-4 w-4 mr-1.5" />
+                {loading ? 'Sending…' : editingInvoiceUuid ? 'Update and send WhatsApp' : 'Save and send WhatsApp'}
+              </Button>
+              {editingInvoiceUuid ? (
+                <Button type="button" variant="ghost" disabled={loading} onClick={resetForm}>
+                  Cancel
                 </Button>
-              </WhatsAppSendGate>
+              ) : null}
             </div>
           </form>
         </CardContent>
       </Card>
 
       <Card className="border-0 shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-base">
-            Previous invoices
-            {invoiceTotal ? (
-              <span className="ml-2 text-sm font-normal text-muted-foreground">
-                {invoiceTotal} {invoiceTotal === 1 ? 'invoice' : 'invoices'}
-              </span>
-            ) : null}
-          </CardTitle>
+        <CardHeader className="space-y-4 border-b border-border/60 pb-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ReceiptText className="h-4 w-4 text-primary" />
+                Previous invoices
+              </CardTitle>
+              <CardDescription className="mt-1">
+                Find clinic invoices by number. {invoiceSearch.trim() ? `${invoiceTotal} matching` : `${invoiceTotal} total`}.
+              </CardDescription>
+            </div>
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={invoiceSearch}
+                onChange={(event) => setInvoiceSearch(event.target.value)}
+                placeholder="Search invoice number"
+                aria-label="Search by invoice number"
+                className="h-10 border-primary/20 bg-background pl-9 pr-9 shadow-sm focus-visible:ring-primary/30"
+              />
+              {invoiceSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setInvoiceSearch('')}
+                  aria-label="Clear invoice search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+          </div>
         </CardHeader>
-        <CardContent className="space-y-2">
-          {!orderedInvoices.length ? (
-            <p className="text-sm text-muted-foreground">No invoices yet.</p>
+        <CardContent className="space-y-3 pt-5">
+          {invoiceListLoading ? (
+            <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border py-10 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              Searching invoices…
+            </div>
+          ) : !orderedInvoices.length ? (
+            <div className="rounded-xl border border-dashed border-border bg-muted/20 px-5 py-10 text-center">
+              <ReceiptText className="mx-auto mb-3 h-8 w-8 text-primary/50" />
+              <p className="font-medium">{invoiceSearch.trim() ? 'No matching invoice' : 'No invoices yet'}</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {invoiceSearch.trim()
+                  ? `We could not find an invoice containing “${invoiceSearch.trim()}”.`
+                  : 'Invoices created for this clinic will appear here.'}
+              </p>
+            </div>
           ) : (
             <>
             {orderedInvoices.map((inv) => (
               <div
                 key={inv.uuid}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg bg-muted/50 text-sm"
+                className="group flex flex-col gap-4 rounded-xl border border-border/70 bg-card p-4 text-sm shadow-sm transition-colors hover:border-primary/30 hover:bg-primary/[0.025] sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0">
-                  <p className="font-medium truncate">
-                    {inv.invoiceNumber || inv.uuid.slice(0, 8)}
-                    {inv.notes ? ` · ${inv.notes}` : ''}
+                <div className="flex min-w-0 items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <ReceiptText className="h-4.5 w-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                  <p className="flex min-w-0 items-center gap-2 font-semibold">
+                    <span className="truncate">
+                      {inv.invoiceNumber || inv.uuid.slice(0, 8)}
+                      {inv.notes ? ` · ${inv.notes}` : ''}
+                    </span>
+                    {inv.status !== 'ISSUED' ? (
+                      <Badge variant="secondary" className="shrink-0">
+                        {inv.status}
+                      </Badge>
+                    ) : null}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {formatInr(Number(inv.amount))} ·{' '}
                     {inv.paymentStatus || (inv.status === 'ISSUED' ? 'UNPAID' : inv.status)}
+                    {inv.createdAt ? ` · ${format(new Date(inv.createdAt), 'dd MMM yyyy')}` : ''}
                   </p>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {inv.status !== 'ISSUED' ? <Badge variant="secondary">{inv.status}</Badge> : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  {inv.status === 'DRAFT' ? (
+                    <Button size="sm" variant="outline" onClick={() => beginEdit(inv)} aria-label="Edit draft">
+                      <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+                    </Button>
+                  ) : null}
                   {isInvoiceUnpaid(inv) && (
                     <>
-                      <Button
-                        size="sm"
-                        disabled={busyUuid === inv.uuid}
-                        onClick={() => void onCollectPayment(inv)}
-                      >
-                        <Banknote className="h-3.5 w-3.5 mr-1" /> Collect payment
-                      </Button>
+                      {SHOW_COLLECT_PAYMENT ? (
+                        <Button
+                          size="sm"
+                          disabled={busyUuid === inv.uuid}
+                          onClick={() => void onCollectPayment(inv)}
+                        >
+                          <Banknote className="h-3.5 w-3.5 mr-1" /> Collect payment
+                        </Button>
+                      ) : null}
                       <Button
                         size="sm"
                         variant="outline"
@@ -730,21 +778,20 @@ export default function ClinicInvoices() {
                         size="sm"
                         variant="outline"
                         disabled={busyUuid === inv.uuid}
-                        onClick={() => void onViewPdf(inv.uuid)}
+                        onClick={() => onViewPdf(inv.uuid)}
                       >
                         <ExternalLink className="h-3.5 w-3.5 mr-1" /> PDF
                       </Button>
-                      <WhatsAppSendGate blocked={whatsappBlocked} checking={whatsappChecking} configureTo={canConfigureWhatsApp ? '/clinic/whatsapp' : undefined}>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          aria-label="Send invoice on WhatsApp"
-                          disabled={busyUuid === inv.uuid || whatsappBlocked}
-                          onClick={() => void onSendWhatsApp(inv.uuid)}
-                        >
-                          <Send className="h-3.5 w-3.5 mr-1" /> WhatsApp
-                        </Button>
-                      </WhatsAppSendGate>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label="Send invoice on WhatsApp"
+                        disabled={busyUuid === inv.uuid}
+                        onClick={() => void onSendWhatsApp(inv.uuid)}
+                      >
+                        <Send className="h-3.5 w-3.5 mr-1" />
+                        WhatsApp
+                      </Button>
                     </>
                   ) : (
                     <Button
@@ -763,7 +810,7 @@ export default function ClinicInvoices() {
               totalPages={invoicePages}
               totalElements={invoiceTotal}
               noun={invoiceTotal === 1 ? 'invoice' : 'invoices'}
-              onPageChange={(p) => void load(p)}
+              onPageChange={(p) => void load(p, invoiceSearch)}
             />
             </>
           )}
@@ -779,6 +826,14 @@ export default function ClinicInvoices() {
           }
         }}
         onConfirm={(mode, txn) => void onMarkPaid(mode, txn)}
+      />
+      <InvoicePdfDialog
+        open={Boolean(previewInvoiceUuid)}
+        invoiceUuid={previewInvoiceUuid}
+        onOpenChange={(open) => {
+          if (!open) setPreviewInvoiceUuid(null);
+        }}
+        fetchUrl={fetchPreviewUrl}
       />
     </div>
   );

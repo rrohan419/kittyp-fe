@@ -21,6 +21,7 @@ import {
 } from '@/services/petNutritionService';
 import { ROLES } from '@/utils/roles';
 import { DEFAULT_PLAN_DURATION_DAYS } from '@/utils/nutritionDuration';
+import { findFeedingLogForItem } from '@/utils/feedingLogMatch';
 
 function dayKey(value?: string): string {
   if (!value) return '';
@@ -140,14 +141,12 @@ export function PetParentNutritionTracker({
   const feeding = plan?.nutritionRecommendationResponse?.dailyFeedingPlan;
   const considerations = plan?.nutritionRecommendationResponse?.specialConsiderations ?? [];
 
-  const loggedForItem = (item: PetDailyPlanItem) =>
-    logs.find((l) => {
-      if (l.dailyPlanId != null && item.id != null && l.dailyPlanId === item.id) return true;
-      return dayKey(l.loggedAt) === selectedDay && l.notes === item.itemName;
-    });
-
-  const mark = async (status: 'COMPLETED' | 'SKIPPED', item?: PetDailyPlanItem) => {
+  const mark = async (status: 'COMPLETED' | 'SKIPPED', item: PetDailyPlanItem) => {
     if (readOnly || !selectedPetUuid) return;
+    if (item.id == null) {
+      toast.error('This scheduled item cannot be logged. Please reload the tracker and try again.');
+      return;
+    }
     const now = new Date();
     const loggedAt =
       selectedDay === todayKey()
@@ -155,10 +154,10 @@ export function PetParentNutritionTracker({
         : `${selectedDay}T12:00:00`;
     try {
       const saved = await createFeedingLog(selectedPetUuid, {
-        dailyPlanId: item?.id,
+        dailyPlanId: item.id,
         status,
-        quantity: item?.quantityInGrams,
-        notes: item?.itemName,
+        quantity: item.quantityInGrams,
+        notes: item.itemName,
         loggedAt,
       });
       setLogs((prev) => [saved, ...prev.filter((l) => l.id !== saved.id)]);
@@ -304,7 +303,7 @@ export function PetParentNutritionTracker({
                 <p className="text-sm text-muted-foreground">No scheduled items for this day.</p>
               ) : (
                 dayItems.map((item, idx) => {
-                  const existing = loggedForItem(item);
+                  const existing = findFeedingLogForItem(item, dayItems, dayLogs);
                   return (
                     <div
                       key={`${item.id ?? idx}-${item.itemName}`}
@@ -342,6 +341,11 @@ export function PetParentNutritionTracker({
               {dayLogs.length > 0 && (
                 <div className="space-y-1 pt-2 border-t">
                   <p className="text-xs font-medium text-muted-foreground">Logged today</p>
+                  {dayLogs.some((log) => log.dailyPlanId == null) && (
+                    <p className="text-xs text-muted-foreground">
+                      Older logs without a scheduled item link are listed here. They cannot be matched when multiple items have the same name.
+                    </p>
+                  )}
                   {dayLogs.map((log, idx) => (
                     <div key={log.id ?? idx} className="text-xs flex justify-between text-muted-foreground">
                       <span className="capitalize">

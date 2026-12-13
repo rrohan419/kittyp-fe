@@ -44,6 +44,7 @@ import {
   statusLabel,
 } from '@/services/doctorVerificationService';
 import { formatPetDobWithAge } from '@/utils/petAge';
+import { formatPetWeight } from '@/utils/formatPetWeight';
 import {
   DoctorInviteModel,
   HealthEventModel,
@@ -75,7 +76,7 @@ import {
 import { useAppDispatch, useAppSelector } from '@/module/store/hooks';
 import { useActiveClinic } from '@/hooks/useActiveClinic';
 import { toast } from 'sonner';
-import { notifyInviteAddressed } from '@/components/portal/PortalNotifications';
+import { requestNotificationRefresh } from '@/services/notificationService';
 import { parseApiErrorMessage } from '@/utils/validation';
 import { canEditVisitChart } from '@/utils/visitChartLock';
 import { cn } from '@/lib/utils';
@@ -92,6 +93,7 @@ import { NowGutterMark, NowIndicator, useTickingNow } from '@/components/schedul
 import { WeekCalendarSlotLayer } from '@/components/schedule/weekCalendarSlotLayer';
 import { VisitChartTabs } from '@/components/chart/VisitChartTabs';
 import type { ChartTabId } from '@/components/chart/chartTabs';
+import { isValidTemperature, temperatureFromVitals, temperatureToCelsius, type TemperatureUnit } from '@/components/chart/temperature';
 import {
   HOUR_PX,
   eventLayout,
@@ -134,8 +136,8 @@ function chartFormFromVisit(visit: ClinicVisitModel, petWeight = '') {
     plan: visit.chart?.plan || '',
     nextVisitNotes: visit.chart?.nextVisitNotes || '',
     internalNotes: visit.chart?.internalNotes || '',
-    weightKg: String((visit.chart?.vitals as { weightKg?: number })?.weightKg ?? petWeight),
-    temperatureC: String((visit.chart?.vitals as { temperatureC?: number })?.temperatureC ?? ''),
+    weightKg: formatPetWeight((visit.chart?.vitals as { weightKg?: number })?.weightKg ?? petWeight),
+    ...temperatureFromVitals(visit.chart?.vitals),
   };
 }
 
@@ -170,7 +172,8 @@ export default function DoctorHome() {
     nextVisitNotes: '',
     internalNotes: '',
     weightKg: '',
-    temperatureC: '',
+    temperatureValue: '',
+    temperatureUnit: 'F' as TemperatureUnit,
   });
 
   const currentHour = new Date().getHours();
@@ -451,7 +454,12 @@ export default function DoctorHome() {
     return {
       pet: profile?.pet ?? null,
       history,
-      healthEvents: profile?.timeline ?? [],
+      healthEvents: (profile?.timeline ?? []).filter(
+        (he) =>
+          !history.some(
+            (v) => (he.visitUuid && he.visitUuid === v.uuid) || (v.healthEventUuid && v.healthEventUuid === he.uuid)
+          )
+      ),
     };
   };
 
@@ -518,18 +526,27 @@ export default function DoctorHome() {
   const saveChart = async (andComplete: boolean) => {
     if (!chartVisit) return;
     if (!canEditVisitChart(chartVisit)) {
-      toast.error('Prescription can no longer be edited. More than one hour has passed since checkout.');
+      toast.error('Chart can no longer be edited after treatment is finished.');
       return;
     }
     if (andComplete && !form.assessment.trim()) {
+      setChartTab('notes');
       toast.error('Add an assessment / diagnosis before completing');
+      return;
+    }
+    if (!isValidTemperature(form.temperatureValue, form.temperatureUnit)) {
+      setChartTab('vitals');
+      toast.error('Enter a valid temperature');
       return;
     }
     setBusy(true);
     try {
-      const vitals: Record<string, number> = {};
+      const vitals: Record<string, number | string> = {};
       if (form.weightKg) vitals.weightKg = Number(form.weightKg);
-      if (form.temperatureC) vitals.temperatureC = Number(form.temperatureC);
+      if (form.temperatureValue.trim()) {
+        vitals.temperatureC = temperatureToCelsius(form.temperatureValue, form.temperatureUnit);
+        vitals.temperatureUnit = form.temperatureUnit;
+      }
       await saveDoctorVisitChart(chartVisit.uuid, {
         examinationNotes: form.examinationNotes,
         assessment: form.assessment,
@@ -603,7 +620,7 @@ export default function DoctorHome() {
       }
       toast.success(`Joined ${inv.clinicName}`);
       setInvites((prev) => prev.filter((i) => i.uuid !== inv.uuid));
-      notifyInviteAddressed(inv.uuid);
+      requestNotificationRefresh();
     } catch (err: unknown) {
       toast.error(parseApiErrorMessage(String(err), 'Could not accept invite'));
     } finally {
@@ -618,7 +635,7 @@ export default function DoctorHome() {
       await rejectInvite(inv.token);
       toast.message('Invite declined');
       setInvites((prev) => prev.filter((i) => i.uuid !== inv.uuid));
-      notifyInviteAddressed(inv.uuid);
+      requestNotificationRefresh();
     } catch {
       toast.error('Could not decline invite');
     } finally {
@@ -688,29 +705,12 @@ export default function DoctorHome() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-md border p-0.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === 'tiles' ? 'secondary' : 'ghost'}
-              className="h-8 px-2"
-              onClick={() => setViewMode('tiles')}
-              aria-label="Tiles view"
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === 'list' ? 'secondary' : 'ghost'}
-              className="h-8 px-2"
-              onClick={() => setViewMode('list')}
-              aria-label="List view"
-            >
-              <List className="h-4 w-4" />
-            </Button>
-          </div>
-          <Button variant="outline" size="sm" asChild>
+          <Button
+            variant="default"
+            size="sm"
+            className="h-9 rounded-lg px-4 shadow-sm transition-shadow hover:shadow-md"
+            asChild
+          >
             <Link to="/doctor/appointments">
               Queue <ArrowRight className="h-4 w-4 ml-1" />
             </Link>
@@ -943,7 +943,44 @@ export default function DoctorHome() {
               </span>
             </div>
           </div>
+          
           <div className="flex items-center gap-1">
+            <div
+              className="inline-flex items-center rounded-lg border border-border mr-2 bg-muted/40 p-0.5"
+              role="group"
+              aria-label="Calendar display"
+            >
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className={cn(
+                  'h-7 w-8 rounded-md text-muted-foreground',
+                  viewMode === 'tiles' && 'bg-background text-foreground shadow-sm'
+                )}
+                onClick={() => setViewMode('tiles')}
+                aria-label="Calendar view"
+                aria-pressed={viewMode === 'tiles'}
+                title="Calendar view"
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className={cn(
+                  'h-7 w-8 rounded-md text-muted-foreground',
+                  viewMode === 'list' && 'bg-background text-foreground shadow-sm'
+                )}
+                onClick={() => setViewMode('list')}
+                aria-label="List view"
+                aria-pressed={viewMode === 'list'}
+                title="List view"
+              >
+                <List className="h-4 w-4" />
+              </Button>
+            </div>
             <Button
               variant="outline"
               size="icon"
@@ -957,12 +994,13 @@ export default function DoctorHome() {
             <Button
               variant={isSameDay(weekAnchor, today) ? 'secondary' : 'outline'}
               size="sm"
-              className="h-8"
+              className="h-8 rounded-lg px-3"
               title={viewMode === 'list' ? 'Jump to today' : 'Jump to this week'}
               onClick={() => setWeekAnchor(startOfDay(new Date()))}
             >
               Today
             </Button>
+
             <Button
               variant="outline"
               size="icon"
@@ -1141,12 +1179,13 @@ export default function DoctorHome() {
               tab={chartTab}
               onTabChange={setChartTab}
               editable={canEditVisitChart(chartVisit)}
-              vitals={{ weightKg: form.weightKg, temperatureC: form.temperatureC }}
+              vitals={{ weightKg: form.weightKg, temperatureValue: form.temperatureValue, temperatureUnit: form.temperatureUnit }}
               onVitalsChange={(vitals) =>
                 setForm((current) => ({
                   ...current,
                   weightKg: vitals.weightKg,
-                  temperatureC: vitals.temperatureC,
+                  temperatureValue: vitals.temperatureValue,
+                  temperatureUnit: vitals.temperatureUnit,
                 }))
               }
               notes={{
@@ -1173,7 +1212,7 @@ export default function DoctorHome() {
                 name: chartVisit?.petName || 'Pet',
                 species: chartVisit?.species,
                 ownerName: chartVisit?.ownerName,
-                weight: form.weightKg ? `${form.weightKg} kg` : undefined,
+                weight: formatPetWeight(form.weightKg) || undefined,
               }}
               thisVisit={
                 chartVisit
@@ -1181,6 +1220,7 @@ export default function DoctorHome() {
                       uuid: chartVisit.uuid,
                       doctorName: chartVisit.doctorName,
                       date: chartVisit.startedAt || chartVisit.createdAt,
+                      prescriptionPhotos: chartVisit.prescriptionPhotos,
                     }
                   : null
               }
@@ -1261,9 +1301,9 @@ export default function DoctorHome() {
                     {formatPetDobWithAge(eventDetail.pet.dateOfBirth)}
                   </p>
                 ) : null}
-                {eventDetail.pet?.weight ? (
+                {formatPetWeight(eventDetail.pet?.weight) ? (
                   <p>
-                    <span className="text-muted-foreground">Weight:</span> {eventDetail.pet.weight} kg
+                    <span className="text-muted-foreground">Weight:</span> {formatPetWeight(eventDetail.pet?.weight)} kg
                   </p>
                 ) : null}
                 {eventDetail.pet?.gender ? (
@@ -1279,7 +1319,10 @@ export default function DoctorHome() {
                   <p className="text-muted-foreground text-xs">No prior visits on record.</p>
                 ) : (
                   <div className="max-h-40 overflow-y-auto space-y-2 border rounded-md p-2">
-                    {eventDetail.history.slice(0, 8).map((h) => (
+                    {eventDetail.history
+                      .filter((h) => h.uuid !== eventDetail.visit?.uuid)
+                      .slice(0, 8)
+                      .map((h) => (
                       <div key={h.uuid} className="text-xs border-b border-border/60 pb-1.5 last:border-0">
                         <p className="font-medium">
                           {h.createdAt ? format(parseISO(h.createdAt), 'PP') : 'Visit'} · {h.status}
@@ -1333,13 +1376,13 @@ export default function DoctorHome() {
                 }}
                 disabled={busy}
               >
-                {eventDetail.visit?.status === 'CHECKING_OUT' ? 'Amend notes' : 'Open visit notes'}
+                Open visit notes
               </Button>
             ) : eventDetail?.kind === 'booking' &&
               ['CANCELLED', 'NO_SHOW', 'COMPLETED'].includes(
                 (eventDetail.booking?.status || '').toUpperCase()
               ) ? null : eventDetail?.kind === 'visit' &&
-              ['CANCELLED', 'NO_SHOW', 'COMPLETED'].includes(eventDetail.visit?.status || '') ? null : (
+              ['CANCELLED', 'NO_SHOW', 'CHECKING_OUT', 'COMPLETED'].includes(eventDetail.visit?.status || '') ? null : (
               <Button onClick={() => void startTreatment()} disabled={busy}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                 Start treatment

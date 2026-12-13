@@ -4,18 +4,29 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Building2, AlertTriangle, Plus, Power, Pencil, Phone } from 'lucide-react';
 import { toast } from 'sonner';
 import { useActiveClinic } from '@/hooks/useActiveClinic';
 import {
+  ClinicDoctorModel,
+  fetchClinicDoctors,
+  fetchClinicStaff,
   shutdownClinic,
   reopenClinic,
   sendClinicContactOtp,
+  StaffMemberModel,
   updateClinic,
+  updateDoctorInventoryAccess,
+  updateDoctorMessagingAccess,
+  updateStaffInventoryAccess,
+  updateStaffMessagingAccess,
   verifyClinicContactOtp,
 } from '@/services/clinicService';
 import { ClinicHoursDisplay, ClinicHoursEditor } from '@/components/clinic/ClinicHoursEditor';
+import { ClinicAddressSearch } from '@/components/clinic/ClinicAddressSearch';
 import { TimeZoneSelect } from '@/components/clinic/TimeZoneSelect';
+import { EMPTY_CLINIC_ADDRESS, stitchClinicAddress, type ParsedClinicAddress } from '@/utils/googlePlaces';
 import {
   type ClinicHourDay,
   defaultClinicHours,
@@ -36,6 +47,11 @@ export default function ClinicSettings() {
   const canManagePracticeProfile =
     hasRole(user?.roles, ROLES.CLINIC_ADMIN) ||
     (hasRole(user?.roles, ROLES.DOCTOR) && !!clinic?.personal);
+  const showOrganizationAccess = hasRole(user?.roles, ROLES.CLINIC_ADMIN) && !clinic?.personal;
+  const [staff, setStaff] = useState<StaffMemberModel[]>([]);
+  const [doctors, setDoctors] = useState<ClinicDoctorModel[]>([]);
+  const [accessLoading, setAccessLoading] = useState(false);
+  const [savingAccessKey, setSavingAccessKey] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const isShutdown = clinic?.status === 'SHUTDOWN';
 
@@ -46,6 +62,9 @@ export default function ClinicSettings() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [selectedLocation, setSelectedLocation] = useState<ParsedClinicAddress | null>(null);
+  const [locationChanged, setLocationChanged] = useState(false);
+  const [resolvingLocation, setResolvingLocation] = useState(false);
   const [timezone, setTimezone] = useState('');
   const [hours, setHours] = useState<ClinicHourDay[]>([]);
   const [legacyHours, setLegacyHours] = useState<string | null>(null);
@@ -59,12 +78,120 @@ export default function ClinicSettings() {
   const [otpBusy, setOtpBusy] = useState<'EMAIL' | 'PHONE' | null>(null);
 
   useEffect(() => {
+    setEditingProfile(false);
+    setResolvingLocation(false);
+  }, [clinicUuid]);
+
+  useEffect(() => {
+    if (!clinicUuid || !showOrganizationAccess) {
+      setStaff([]);
+      setDoctors([]);
+      return;
+    }
+    let cancelled = false;
+    setAccessLoading(true);
+    void Promise.all([fetchClinicStaff(clinicUuid), fetchClinicDoctors(clinicUuid)])
+      .then(([staffRows, doctorRows]) => {
+        if (cancelled) return;
+        setStaff(staffRows.filter((row) => row.enabled));
+        setDoctors(doctorRows.filter((row) => row.isActive !== false));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStaff([]);
+          setDoctors([]);
+          toast.error('Could not load clinic access settings');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAccessLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [clinicUuid, showOrganizationAccess]);
+
+  const setStaffInventoryAccess = async (member: StaffMemberModel, canEditInventory: boolean) => {
+    if (!clinicUuid) return;
+    setSavingAccessKey(`staff:${member.userUuid}`);
+    try {
+      const updated = await updateStaffInventoryAccess(clinicUuid, member.userUuid, canEditInventory);
+      setStaff((rows) =>
+        rows.map((row) =>
+          row.userUuid === member.userUuid ? { ...row, canEditInventory: updated.canEditInventory } : row
+        )
+      );
+    } catch {
+      toast.error('Could not update inventory access');
+    } finally {
+      setSavingAccessKey(null);
+    }
+  };
+
+  const setDoctorInventoryAccess = async (doctor: ClinicDoctorModel, canEditInventory: boolean) => {
+    if (!clinicUuid || doctor.clinicOwner) return;
+    setSavingAccessKey(`doctor:${doctor.doctorUuid}`);
+    try {
+      const updated = await updateDoctorInventoryAccess(clinicUuid, doctor.doctorUuid, canEditInventory);
+      setDoctors((rows) =>
+        rows.map((row) =>
+          row.doctorUuid === doctor.doctorUuid
+            ? { ...row, canEditInventory: updated.canEditInventory, clinicOwner: updated.clinicOwner }
+            : row
+        )
+      );
+    } catch {
+      toast.error('Could not update inventory access');
+    } finally {
+      setSavingAccessKey(null);
+    }
+  };
+
+  const setStaffMessagingAccess = async (member: StaffMemberModel, canUseMessaging: boolean) => {
+    if (!clinicUuid) return;
+    setSavingAccessKey(`staff-messaging:${member.userUuid}`);
+    try {
+      const updated = await updateStaffMessagingAccess(clinicUuid, member.userUuid, canUseMessaging);
+      setStaff((rows) =>
+        rows.map((row) =>
+          row.userUuid === member.userUuid ? { ...row, canUseMessaging: updated.canUseMessaging } : row
+        )
+      );
+    } catch {
+      toast.error('Could not update messaging access');
+    } finally {
+      setSavingAccessKey(null);
+    }
+  };
+
+  const setDoctorMessagingAccess = async (doctor: ClinicDoctorModel, canUseMessaging: boolean) => {
+    if (!clinicUuid || doctor.clinicOwner) return;
+    setSavingAccessKey(`doctor-messaging:${doctor.doctorUuid}`);
+    try {
+      const updated = await updateDoctorMessagingAccess(clinicUuid, doctor.doctorUuid, canUseMessaging);
+      setDoctors((rows) =>
+        rows.map((row) =>
+          row.doctorUuid === doctor.doctorUuid
+            ? { ...row, canUseMessaging: updated.canUseMessaging, clinicOwner: updated.clinicOwner }
+            : row
+        )
+      );
+    } catch {
+      toast.error('Could not update messaging access');
+    } finally {
+      setSavingAccessKey(null);
+    }
+  };
+
+  useEffect(() => {
     if (!clinic || editingProfile) return;
     setName(clinic.name ?? '');
     setLicenseNumber(clinic.licenseNumber ?? '');
     setEmail(clinic.email ?? '');
     setPhone(clinic.phone ?? '');
     setAddress(clinic.address ?? '');
+    setSelectedLocation(null);
+    setLocationChanged(false);
     setTimezone(clinic.timezone ?? '');
     const parsed = parseOperatingHours(clinic.operatingHours);
     setHours(parsed.days);
@@ -247,6 +374,13 @@ export default function ClinicSettings() {
         name: name.trim(),
         licenseNumber: licenseNumber.trim() || undefined,
         address: address.trim() || undefined,
+        ...(locationChanged ? {
+          updateLocation: true,
+          city: selectedLocation?.city.trim() || null,
+          latitude: selectedLocation?.latitude ?? null,
+          longitude: selectedLocation?.longitude ?? null,
+          googlePlaceId: selectedLocation?.placeId ?? null,
+        } : {}),
         phone: phone.trim() ? digitsOnlyPhone(phone) : undefined,
         email: email.trim().toLowerCase() || undefined,
         timezone: nextTimezone || undefined,
@@ -281,7 +415,6 @@ export default function ClinicSettings() {
           <CopyableId
             label="Clinic ID"
             value={clinic?.uuid}
-            hint="Sign in with this ID or your email."
           />
         </div>
       </div>
@@ -460,12 +593,33 @@ export default function ClinicSettings() {
               )}
             </div>
           </div>
+          {editingProfile && (
+            <ClinicAddressSearch
+              key={clinicUuid}
+              idPrefix="edit-clinic"
+              value={selectedLocation ?? EMPTY_CLINIC_ADDRESS}
+              onChange={(location) => {
+                setSelectedLocation(location);
+                setAddress(stitchClinicAddress(location));
+                setLocationChanged(true);
+              }}
+              disabled={savingProfile}
+              searchOnly
+              onResolvingChange={setResolvingLocation}
+            />
+          )}
           <div className="space-y-2">
-            <Label>Address</Label>
+            <Label htmlFor="clinic-address">Address</Label>
             <Input
+              id="clinic-address"
               value={editingProfile ? address : clinic?.address ?? ''}
               readOnly={!editingProfile}
-              onChange={(e) => setAddress(e.target.value)}
+              disabled={savingProfile || resolvingLocation}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setSelectedLocation(null);
+                setLocationChanged(e.target.value.trim() !== (clinic?.address ?? '').trim());
+              }}
             />
           </div>
           <div className="space-y-2">
@@ -478,7 +632,7 @@ export default function ClinicSettings() {
           </div>
           {editingProfile && (
             <div className="flex flex-wrap gap-2">
-              <Button type="button" onClick={() => void saveProfile()} disabled={savingProfile}>
+              <Button type="button" onClick={() => void saveProfile()} disabled={savingProfile || resolvingLocation}>
                 {savingProfile ? 'Saving…' : 'Save'}
               </Button>
               <Button
@@ -522,6 +676,167 @@ export default function ClinicSettings() {
           </Button>
         </CardContent>
       </Card>
+
+      {showOrganizationAccess ? (
+        <Card className="border-0 shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-base">Inventory</CardTitle>
+            <CardDescription>
+              Choose which doctors and staff can add items, edit items, and add or remove stock. Delete stays with you.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {accessLoading ? (
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            ) : (
+              <>
+                <div>
+                  <p className="mb-2 text-sm font-medium">Doctors</p>
+                  {doctors.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No doctors yet.{' '}
+                      <Link to="/clinic/doctors" className="text-primary underline-offset-4 hover:underline">
+                        Invite a doctor
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    <ul className="divide-y">
+                      {doctors.map((doctor) => (
+                        <li key={doctor.doctorUuid} className="flex items-center justify-between gap-3 py-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">{doctor.name || doctor.email}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {doctor.clinicOwner
+                                ? 'Clinic owner · always on'
+                                : 'Add items, edit, and change stock'}
+                            </p>
+                          </div>
+                          <Switch
+                            checked={Boolean(doctor.canEditInventory || doctor.clinicOwner)}
+                            disabled={Boolean(doctor.clinicOwner) || savingAccessKey === `doctor:${doctor.doctorUuid}`}
+                            onCheckedChange={(checked) => void setDoctorInventoryAccess(doctor, checked)}
+                            aria-label={`Allow ${doctor.name || doctor.email} to add and edit inventory items`}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div>
+                  <p className="mb-2 text-sm font-medium">Staff</p>
+                  {staff.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No staff yet.{' '}
+                      <Link to="/clinic/staff" className="text-primary underline-offset-4 hover:underline">
+                        Invite staff
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    <ul className="divide-y">
+                      {staff.map((member) => (
+                        <li key={member.userUuid} className="flex items-center justify-between gap-3 py-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">{member.name || member.email}</p>
+                            <p className="text-xs text-muted-foreground">Add items, edit, and change stock</p>
+                          </div>
+                          <Switch
+                            checked={Boolean(member.canEditInventory)}
+                            disabled={savingAccessKey === `staff:${member.userUuid}`}
+                            onCheckedChange={(checked) => void setStaffInventoryAccess(member, checked)}
+                            aria-label={`Allow ${member.name || member.email} to add and edit inventory items`}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {showOrganizationAccess ? (
+        <Card className="border-0 shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-base">Message templates &amp; messaging</CardTitle>
+            <CardDescription>
+              Choose which doctors and staff can view approved message templates and use clinic messaging.
+              Clinic owners always have access.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {accessLoading ? (
+              <p className="text-sm text-muted-foreground">Loading…</p>
+            ) : (
+              <>
+                <div>
+                  <p className="mb-2 text-sm font-medium">Doctors</p>
+                  {doctors.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No doctors yet.{' '}
+                      <Link to="/clinic/doctors" className="text-primary underline-offset-4 hover:underline">
+                        Invite a doctor
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    <ul className="divide-y">
+                      {doctors.map((doctor) => (
+                        <li key={doctor.doctorUuid} className="flex items-center justify-between gap-3 py-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">{doctor.name || doctor.email}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {doctor.clinicOwner ? 'Clinic owner · always on' : 'View templates and use clinic messaging'}
+                            </p>
+                          </div>
+                          <Switch
+                            checked={Boolean(doctor.canUseMessaging || doctor.clinicOwner)}
+                            disabled={Boolean(doctor.clinicOwner) || savingAccessKey === `doctor-messaging:${doctor.doctorUuid}`}
+                            onCheckedChange={(checked) => void setDoctorMessagingAccess(doctor, checked)}
+                            aria-label={`Allow ${doctor.name || doctor.email} to view approved message templates and use clinic messaging`}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div>
+                  <p className="mb-2 text-sm font-medium">Staff</p>
+                  {staff.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No staff yet.{' '}
+                      <Link to="/clinic/staff" className="text-primary underline-offset-4 hover:underline">
+                        Invite staff
+                      </Link>
+                      .
+                    </p>
+                  ) : (
+                    <ul className="divide-y">
+                      {staff.map((member) => (
+                        <li key={member.userUuid} className="flex items-center justify-between gap-3 py-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">{member.name || member.email}</p>
+                            <p className="text-xs text-muted-foreground">View templates and use clinic messaging</p>
+                          </div>
+                          <Switch
+                            checked={Boolean(member.canUseMessaging)}
+                            disabled={savingAccessKey === `staff-messaging:${member.userUuid}`}
+                            onCheckedChange={(checked) => void setStaffMessagingAccess(member, checked)}
+                            aria-label={`Allow ${member.name || member.email} to view approved message templates and use clinic messaging`}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card
         className={`border shadow-sm ${

@@ -1,7 +1,12 @@
 import axiosInstance from '@/config/axionInstance';
 import { ApiSuccessResponse } from './cartService';
 import { PaginationModel, emptyPage } from './adminService';
-import type { ClinicBookingModel, ClinicVisitModel, VisitChartModel } from './clinicService';
+import type {
+  ClinicBookingModel,
+  ClinicVisitModel,
+  VisitChartModel,
+  VisitPrescriptionPhotoModel,
+} from './clinicService';
 
 export type DoctorScheduleParams = {
   date?: string;
@@ -47,6 +52,71 @@ export async function saveDoctorVisitChart(
   const res = await axiosInstance.put<ApiSuccessResponse<ClinicVisitModel>>(
     `/doctor/visits/${visitUuid}/chart`,
     chart
+  );
+  return res.data.data;
+}
+
+export async function uploadVisitPrescriptionPhotos(
+  visitUuid: string,
+  files: File[],
+  onProgress?: (percent: number) => void
+): Promise<VisitPrescriptionPhotoModel[]> {
+  const formData = new FormData();
+  files.forEach((file) => formData.append('files', file));
+  const response = await axiosInstance.post<ApiSuccessResponse<VisitPrescriptionPhotoModel[]>>(
+    `/doctor/visits/${visitUuid}/prescription-photos`,
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (event) => {
+        if (event.total) onProgress?.(Math.round((event.loaded * 100) / event.total));
+      },
+    }
+  );
+  return response.data.data ?? [];
+}
+
+export async function deleteVisitPrescriptionPhoto(
+  visitUuid: string,
+  attachmentUuid: string
+): Promise<void> {
+  await axiosInstance.delete(
+    `/doctor/visits/${visitUuid}/prescription-photos/${attachmentUuid}`
+  );
+}
+
+export type PrescriptionFirstPayload = {
+  clinicUuid: string;
+  petUuid?: string;
+  owner?: { firstName: string; lastName?: string; email: string; phone?: string };
+  newPet?: {
+    name: string;
+    species?: string;
+    breed?: string;
+    gender?: string;
+    photoUrl?: string;
+    dateOfBirth?: string;
+  };
+  reasonForVisit?: string;
+  urgency?: 'ROUTINE' | 'URGENT';
+  confirmNewConsultation?: boolean;
+  prescriptionPhotoPending?: boolean;
+  chart: {
+    examinationNotes?: string;
+    assessment?: string;
+    plan?: string;
+    nextVisitNotes?: string;
+    vitals?: Record<string, unknown>;
+    internalNotes?: string;
+  };
+};
+
+export async function createPrescriptionFirst(
+  payload: PrescriptionFirstPayload
+): Promise<ClinicVisitModel> {
+  const res = await axiosInstance.post<ApiSuccessResponse<ClinicVisitModel>>(
+    '/doctor/visits/prescription-first',
+    payload
   );
   return res.data.data;
 }

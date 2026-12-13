@@ -114,6 +114,10 @@ import { ProfilePictureUpload } from '@/components/ui/ProfilePictureUpload';
 />
 ```
 
+The profile picture picker opens a square crop dialog with a circular preview.
+Users can pan, zoom, and rotate before applying the crop, then choose **Save
+Photo** to upload it. Cancelling the crop preserves the previous photo.
+
 ### 3. ProductImageUpload Component
 
 ```tsx
@@ -139,6 +143,15 @@ import { PetPhotoUpload } from '@/components/ui/PetPhotoUpload';
   maxPhotos={5}
 />
 ```
+
+Pet photo pickers use the same square crop dialog; multiple selected photos
+are adjusted in sequence. Previously applied crops remain in the preview if
+the remaining sequence is cancelled. The clinic `PetPhotoField` uploads
+immediately after a crop is applied.
+
+These pickers accept JPEG, PNG, and WebP input and produce JPEG files with the
+original file name. Output is limited to 5 MB per photo and up to 4096 pixels
+per side. This crop step does not apply to the generic `FileUpload` component.
 
 ## Use Cases
 
@@ -243,6 +256,29 @@ const resizedFile = await resizeImage(file, 800, 800, 0.8);
 - Authentication required
 - Admin vs user upload separation
 - Secure S3 storage
+
+## Visit Prescription Photos
+
+Prescription photos are uploaded against an existing visit, not through the
+generic public upload endpoint:
+
+```text
+POST /api/v1/doctor/visits/{visitUuid}/prescription-photos
+```
+
+The backend stores metadata in `visit_prescription_attachments` and private
+objects under:
+
+```text
+clinical/{clinicUuid}/{petUuid}/prescriptions/{year}/{month}/visit-{visitUuid}/{attachmentUuid}.jpg
+```
+
+The frontend accepts camera and photo-library images, converts Apple HEIC/HEIF
+photos to JPEG, resizes them to a maximum 2800-pixel longest edge, strips
+metadata through re-encoding, and targets at most 700 KB per page. The backend
+repeats validation and compression, then exposes 10-minute signed URLs in visit
+responses. A visit supports up to five prescription pages and remains editable
+only while its chart is editable.
 
 ## Best Practices
 

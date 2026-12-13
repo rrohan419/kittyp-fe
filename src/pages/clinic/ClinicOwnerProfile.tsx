@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react';
-import { displayPhone } from '@/utils/validation';
+import {
+  digitsOnlyPhone,
+  displayPhone,
+  parseApiErrorMessage,
+  validateEmail,
+  validatePhone,
+} from '@/utils/validation';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { DatePicker } from '@/components/ui/date-picker';
+import { PetDobField } from '@/components/ui/PetDobField';
+import { BreedInput } from '@/components/ui/BreedInput';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -27,6 +36,7 @@ import {
   Loader2,
   Mail,
   MapPin,
+  Pencil,
   Phone,
   Plus,
   Link2,
@@ -42,6 +52,7 @@ import {
   admitOwnerPets,
   fetchClinicOwnerProfile,
   sendPetConsentOtp,
+  updateClinicOwner,
   verifyPetConsentOtp,
 } from '@/services/clinicService';
 import { PetPhoto } from '@/components/clinic/PetPhoto';
@@ -61,6 +72,18 @@ const emptyPet = {
   photoUrl: '',
 };
 
+const emptyOwnerEdit = {
+  firstName: '',
+  lastName: '',
+  email: '',
+  phone: '',
+  whatsappCountryCode: '+91',
+  whatsappNumber: '',
+  alternatePhone: '',
+  address: '',
+  notes: '',
+};
+
 export default function ClinicOwnerProfile() {
   const { ownerUuid = '' } = useParams();
   const { pathname } = useLocation();
@@ -78,6 +101,99 @@ export default function ClinicOwnerProfile() {
   const [pickedPetIds, setPickedPetIds] = useState<string[]>([]);
   const [associating, setAssociating] = useState(false);
   const [consentPet, setConsentPet] = useState<ClinicOwnerPetModel | null>(null);
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [editForm, setEditForm] = useState(emptyOwnerEdit);
+  const [editErrors, setEditErrors] = useState<{
+    firstName?: string;
+    email?: string;
+    phone?: string;
+    alternatePhone?: string;
+    whatsappNumber?: string;
+  }>({});
+  const [editSaving, setEditSaving] = useState(false);
+
+  const openEditDialog = () => {
+    if (!profile) return;
+    const o = profile.owner;
+    setEditForm({
+      firstName: o.firstName || o.name || '',
+      lastName: o.lastName || '',
+      email: o.email || '',
+      phone: o.phone ? digitsOnlyPhone(o.phone) : '',
+      whatsappCountryCode: o.whatsappCountryCode || '+91',
+      whatsappNumber: o.whatsappNumber ? digitsOnlyPhone(o.whatsappNumber) : '',
+      alternatePhone: o.alternatePhone ? digitsOnlyPhone(o.alternatePhone) : '',
+      address: o.address || '',
+      notes: o.notes || '',
+    });
+    setEditErrors({});
+    setEditOpen(true);
+  };
+
+  const handleSaveOwner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!clinicUuid || !ownerUuid || !profile) return;
+    if (profile.owner.linked) {
+      toast.error('KittyP-linked client profiles cannot be edited by the clinic.');
+      return;
+    }
+
+    const errors: { firstName?: string; email?: string; phone?: string; alternatePhone?: string } = {};
+    if (!editForm.firstName.trim()) {
+      errors.firstName = 'First name is required';
+    }
+    const emailErr = validateEmail(editForm.email, true);
+    if (emailErr) {
+      errors.email = emailErr;
+    }
+    if (editForm.phone.trim()) {
+      const phoneErr = validatePhone(editForm.phone, false);
+      if (phoneErr) {
+        errors.phone = phoneErr;
+      }
+    }
+    if (editForm.alternatePhone.trim()) {
+      const altPhoneErr = validatePhone(editForm.alternatePhone, false);
+      if (altPhoneErr) {
+        errors.alternatePhone = altPhoneErr;
+      }
+    }
+    if (editForm.whatsappNumber.trim()) {
+      const whatsappErr = validatePhone(editForm.whatsappNumber, false);
+      if (whatsappErr) {
+        errors.whatsappNumber = whatsappErr;
+      }
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setEditErrors(errors);
+      return;
+    }
+
+    setEditSaving(true);
+    try {
+      await updateClinicOwner(clinicUuid, ownerUuid, {
+        firstName: editForm.firstName.trim(),
+        lastName: editForm.lastName.trim() || undefined,
+        email: editForm.email.trim(),
+        phone: editForm.phone.trim() ? digitsOnlyPhone(editForm.phone) : undefined,
+        whatsappCountryCode: editForm.whatsappCountryCode || '+91',
+        whatsappNumber: editForm.whatsappNumber.trim()
+          ? digitsOnlyPhone(editForm.whatsappNumber) : undefined,
+        alternatePhone: editForm.alternatePhone.trim() ? digitsOnlyPhone(editForm.alternatePhone) : undefined,
+        address: editForm.address.trim() || undefined,
+        notes: editForm.notes.trim() || undefined,
+      });
+      toast.success('Client updated successfully');
+      setEditOpen(false);
+      await reload();
+    } catch (err: unknown) {
+      toast.error(parseApiErrorMessage(err, 'Failed to update client'));
+    } finally {
+      setEditSaving(false);
+    }
+  };
 
   const reload = async () => {
     if (!clinicUuid || !ownerUuid) return;
@@ -111,7 +227,7 @@ export default function ClinicOwnerProfile() {
     };
   }, [clinicUuid, ownerUuid, clinicLoading]);
 
-  const needsPetConsent = Boolean(profile?.owner.linked) || (profile?.owner.petCount ?? 0) > 0;
+  const needsPetConsent = Boolean(profile?.owner.linked);
 
   const handleAddPet = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -291,6 +407,12 @@ export default function ClinicOwnerProfile() {
           </Link>
         </Button>
         <div className="flex items-center gap-2">
+          {!owner.linked && (
+            <Button variant="outline" onClick={openEditDialog}>
+              <Pencil className="h-4 w-4 mr-2" />
+              Edit client
+            </Button>
+          )}
           <Button onClick={() => setAddOpen(true)}>
             <Plus className="h-4 w-4 mr-2" />
             Add pet
@@ -333,6 +455,14 @@ export default function ClinicOwnerProfile() {
               <p className="font-medium">{owner.alternatePhone}</p>
             </div>
           )}
+          <div>
+            <p className="text-muted-foreground text-xs mb-1">WhatsApp</p>
+            <p className="font-medium">
+              {owner.whatsappNumber
+                ? `${owner.whatsappCountryCode || '+91'} ${owner.whatsappNumber}`
+                : 'Not provided'}
+            </p>
+          </div>
           <div>
             <p className="text-muted-foreground text-xs mb-1">Address</p>
             <p className="font-medium flex items-start gap-2">
@@ -503,17 +633,36 @@ export default function ClinicOwnerProfile() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Species</Label>
-                <Input
-                  value={petForm.species}
-                  onChange={(e) => setPetForm((s) => ({ ...s, species: e.target.value }))}
-                />
+                <Label htmlFor="owner-new-pet-species">Species</Label>
+                <Select
+                  value={petForm.species || undefined}
+                  onValueChange={(species) =>
+                    setPetForm((s) => ({
+                      ...s,
+                      species,
+                      breed: s.species === species ? s.breed : '',
+                    }))
+                  }
+                >
+                  <SelectTrigger id="owner-new-pet-species">
+                    <SelectValue placeholder="Select species" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="CAT">Cat</SelectItem>
+                    <SelectItem value="DOG">Dog</SelectItem>
+                    <SelectItem value="BIRD">Bird</SelectItem>
+                    <SelectItem value="RABBIT">Rabbit</SelectItem>
+                    <SelectItem value="OTHER">Other</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Breed</Label>
-                <Input
+                <Label htmlFor="owner-new-pet-breed">Breed</Label>
+                <BreedInput
+                  id="owner-new-pet-breed"
+                  species={petForm.species}
                   value={petForm.breed}
-                  onChange={(e) => setPetForm((s) => ({ ...s, breed: e.target.value }))}
+                  onChange={(breed) => setPetForm((s) => ({ ...s, breed }))}
                 />
               </div>
             </div>
@@ -521,9 +670,7 @@ export default function ClinicOwnerProfile() {
             <div className="rounded-md border px-3 py-2.5 space-y-2">
               <p className="text-sm font-medium">Owner consent (email OTP)</p>
               <p className="text-xs text-muted-foreground">
-                {owner.linked
-                  ? 'KittyP-linked clients need an email OTP for every new pet added by the clinic.'
-                  : 'Required from the second pet onward. A one-time code is emailed for this pet name only.'}
+                KittyP-linked clients need an email OTP for every new pet added by the clinic.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -582,21 +729,18 @@ export default function ClinicOwnerProfile() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="clinic-owner-pet-dob">Date of birth</Label>
-                <DatePicker
-                  id="clinic-owner-pet-dob"
-                  value={petForm.dateOfBirth}
-                  onChange={(dateOfBirth) => setPetForm((s) => ({ ...s, dateOfBirth }))}
-                  placeholder="Select date of birth"
-                  disableFuture
-                />
-              </div>
             </div>
+            <PetDobField
+              id="clinic-owner-pet-dob"
+              value={petForm.dateOfBirth}
+              onChange={(dateOfBirth) => setPetForm((s) => ({ ...s, dateOfBirth }))}
+              defaultMode="months"
+            />
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Weight</Label>
+                <Label>Weight (kg)</Label>
                 <Input
+                  type="number"
                   value={petForm.weight}
                   onChange={(e) => setPetForm((s) => ({ ...s, weight: e.target.value }))}
                 />
@@ -621,6 +765,182 @@ export default function ClinicOwnerProfile() {
               <Button type="submit" disabled={saving || (needsPetConsent && !consentVerified)}>
                 {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                 Add pet
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Client Dialog (Clinic-only clients) */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Edit client</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveOwner} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="editFirstName">First name *</Label>
+                <Input
+                  id="editFirstName"
+                  value={editForm.firstName}
+                  onChange={(e) => {
+                    setEditForm((prev) => ({ ...prev, firstName: e.target.value }));
+                    setEditErrors((prev) => ({ ...prev, firstName: undefined }));
+                  }}
+                  required
+                />
+                {editErrors.firstName && (
+                  <p className="text-xs text-destructive">{editErrors.firstName}</p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="editLastName">Last name</Label>
+                <Input
+                  id="editLastName"
+                  value={editForm.lastName}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({ ...prev, lastName: e.target.value }))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="editEmail">Email *</Label>
+              <Input
+                id="editEmail"
+                type="email"
+                value={editForm.email}
+                onChange={(e) => {
+                  setEditForm((prev) => ({ ...prev, email: e.target.value }));
+                  setEditErrors((prev) => ({ ...prev, email: undefined }));
+                }}
+                required
+              />
+              {editErrors.email && (
+                <p className="text-xs text-destructive">{editErrors.email}</p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="editPhone">Phone (optional)</Label>
+                <Input
+                  id="editPhone"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="9876543210"
+                  value={editForm.phone}
+                  onChange={(e) => {
+                    setEditForm((prev) => ({ ...prev, phone: digitsOnlyPhone(e.target.value) }));
+                    setEditErrors((prev) => ({ ...prev, phone: undefined }));
+                  }}
+                />
+                {editErrors.phone && (
+                  <p className="text-xs text-destructive">{editErrors.phone}</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="editWhatsappNumber">WhatsApp number</Label>
+                <div className="grid grid-cols-3 gap-2">
+                  <Select
+                    value={editForm.whatsappCountryCode}
+                    onValueChange={(value) =>
+                      setEditForm((prev) => ({ ...prev, whatsappCountryCode: value }))
+                    }
+                  >
+                    <SelectTrigger><SelectValue placeholder="Code" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="+91">+91</SelectItem>
+                      <SelectItem value="+1">+1</SelectItem>
+                      <SelectItem value="+44">+44</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    id="editWhatsappNumber"
+                    className="col-span-2"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="9876543210"
+                    value={editForm.whatsappNumber}
+                    onChange={(e) => {
+                      setEditForm((prev) => ({
+                        ...prev,
+                        whatsappNumber: digitsOnlyPhone(e.target.value),
+                      }));
+                      setEditErrors((prev) => ({ ...prev, whatsappNumber: undefined }));
+                    }}
+                  />
+                </div>
+                {editErrors.whatsappNumber && (
+                  <p className="text-xs text-destructive">{editErrors.whatsappNumber}</p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Linked pet parents verify WhatsApp updates through their own profile.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="editAlternatePhone">Alternate phone</Label>
+                <Input
+                  id="editAlternatePhone"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="9876543210"
+                  value={editForm.alternatePhone}
+                  onChange={(e) => {
+                    setEditForm((prev) => ({
+                      ...prev,
+                      alternatePhone: digitsOnlyPhone(e.target.value),
+                    }));
+                    setEditErrors((prev) => ({ ...prev, alternatePhone: undefined }));
+                  }}
+                />
+                {editErrors.alternatePhone && (
+                  <p className="text-xs text-destructive">{editErrors.alternatePhone}</p>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="editAddress">Address</Label>
+              <Textarea
+                id="editAddress"
+                rows={2}
+                placeholder="Clinic client address"
+                value={editForm.address}
+                onChange={(e) =>
+                  setEditForm((prev) => ({ ...prev, address: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="editNotes">Notes</Label>
+              <Textarea
+                id="editNotes"
+                rows={3}
+                placeholder="Additional notes about client..."
+                value={editForm.notes}
+                onChange={(e) =>
+                  setEditForm((prev) => ({ ...prev, notes: e.target.value }))
+                }
+              />
+            </div>
+
+            <DialogFooter className="gap-2 sm:gap-0 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={editSaving}
+                onClick={() => setEditOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={editSaving}>
+                {editSaving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                Save changes
               </Button>
             </DialogFooter>
           </form>
