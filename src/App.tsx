@@ -10,6 +10,7 @@ import { Navbar } from "./components/layout/Navbar";
 import { ThemeProvider } from './components/providers/ThemeProvider';
 import { cn } from "./lib/utils";
 import { ScrollToTop } from "./utils/ScrollToTop";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AuthInitializer } from "./components/auth/AuthInitializer";
 import { CartInitializer } from "./components/cart/CartInitializer";
 import { PWAInstaller } from "./components/PWAInstaller";
@@ -115,7 +116,9 @@ function App() {
                 <main className={cn(!inPortal && 'pt-16')}>
                   {!inPortal && location.pathname !== '/' && <GlobalBreadcrumbs />}
                   <div className="relative">
-                    <Outlet />
+                    <ErrorBoundary resetKey={location.pathname}>
+                      <Outlet />
+                    </ErrorBoundary>
                   </div>
                 </main>
                 <Toaster />
