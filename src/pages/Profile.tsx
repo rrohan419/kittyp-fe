@@ -4,7 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Footer } from '@/components/layout/Footer';
 import { format } from 'date-fns';
 import Loading from '@/components/ui/loading';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, AppDispatch } from '@/module/store/store';
 import { validateAndSetUser } from '@/module/slice/AuthSlice';
@@ -28,6 +28,16 @@ const Profile: React.FC = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch<AppDispatch>();
   const [addressModalOpen, setAddressModalOpen] = useState(false);
+  const urlParams = new URLSearchParams(location.search);
+  const tabParam = urlParams.get('tab');
+  const stateTab = typeof location.state === 'string' ? location.state : undefined;
+  const defaultTab = resolveProfileTab(tabParam || stateTab);
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const [currentTab, setCurrentTab] = useState<ProfileTab>(defaultTab);
+
+  useEffect(() => {
+    setCurrentTab(defaultTab);
+  }, [defaultTab]);
 
   useEffect(() => {
     const token = getAuthItem('access_token');
@@ -54,21 +64,8 @@ const Profile: React.FC = () => {
 
   // Redirect if not authenticated
   if (!isAuthenticated || !user) {
-    navigate('/login', { state: { from: location.pathname } });
-    return null;
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
-
-  const urlParams = new URLSearchParams(location.search);
-  const tabParam = urlParams.get('tab');
-  const stateTab = typeof location.state === 'string' ? location.state : undefined;
-  const defaultTab = resolveProfileTab(tabParam || stateTab);
-  const tabsRef = useRef<HTMLDivElement | null>(null);
-
-  const [currentTab, setCurrentTab] = useState<ProfileTab>(defaultTab);
-
-  useEffect(() => {
-    setCurrentTab(defaultTab);
-  }, [defaultTab]);
 
   const handleTabChange = (value: string) => {
     const next = resolveProfileTab(value);
