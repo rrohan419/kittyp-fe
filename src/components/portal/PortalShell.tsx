@@ -26,7 +26,8 @@ import {
 import { useDispatch, useSelector } from 'react-redux';
 import { selectCartItems } from '@/module/slice/CartSlice';
 import { NavItem, PortalConfig } from '@/config/portal';
-import { AppDispatch, RootState } from '@/module/store/store';
+import { AppDispatch, RootState, persistor } from '@/module/store/store';
+import { queryClient } from '@/config/queryClient';
 import { clearUser } from '@/module/slice/AuthSlice';
 import { AppRole, ROLES, canSwitchWorkspace, hasAnyRole } from '@/utils/roles';
 import { ClinicSwitcher } from '@/components/clinic/ClinicSwitcher';
@@ -139,10 +140,16 @@ export function PortalShell({ config }: PortalShellProps) {
     setHeaderSearch(params.get('q') || '');
   }, [location.search]);
 
-  const handleLogout = () => {
-    void logoutRequest(user?.fcmToken);
+  const handleLogout = async () => {
+    try {
+      await logoutRequest(user?.fcmToken);
+    } catch {
+      /* proceed with local cleanup even if remote logout fails */
+    }
     clearAuthStorage();
     dispatch(clearUser());
+    void persistor.purge();
+    queryClient.clear();
     navigate('/login');
   };
 

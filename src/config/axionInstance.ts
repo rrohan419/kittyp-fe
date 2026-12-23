@@ -8,6 +8,7 @@ import { API_BASE_URL } from './env';
 import { Store } from '@reduxjs/toolkit';
 import { Persistor } from 'redux-persist';
 import { AppDispatch } from '@/module/store/store';
+import { queryClient } from './queryClient';
 import {
   clearAuthStorage,
   getAuthItem,
@@ -70,10 +71,10 @@ const clearAuthData = () => {
     }
   }
 
-  // Retained because your existing setup injects the Redux Persistor.
-  // Add persistor.purge() here only if you intentionally want to erase
-  // all persisted Redux state, not just authentication state.
-  void persistor;
+  if (persistor) {
+    void persistor.purge();
+  }
+  queryClient.clear();
 };
 
 const isPublicAuthPath = (pathname: string) => {

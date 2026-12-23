@@ -16,7 +16,8 @@ import { KittypLogo } from '@/components/brand/KittypLogo';
 import { switchToGuestCart } from '@/module/slice/CartSlice';
 import { clearUser } from '@/module/slice/AuthSlice';
 import { useDispatch, useSelector } from 'react-redux';
-import { AppDispatch, RootState } from '@/module/store/store';
+import { AppDispatch, RootState, persistor } from '@/module/store/store';
+import { queryClient } from '@/config/queryClient';
 import { ThemeSwitcher } from '../ui/theme-switcher';
 import { UserProfile, logoutRequest } from '@/services/authService';
 import { isEcommerceEnabled } from '@/config/features';
@@ -76,9 +77,11 @@ export function Navbar() {
       await logoutRequest(user?.fcmToken);
       clearAuthStorage();
 
-      // Then dispatch actions in sequence
+      // Then dispatch actions in sequence before purging persisted slices
       await dispatch(switchToGuestCart()).unwrap();
       dispatch(clearUser());
+      void persistor.purge();
+      queryClient.clear();
 
       // Show success dialog
       setShowSuccessDialog(true);
