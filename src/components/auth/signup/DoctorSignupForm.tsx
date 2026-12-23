@@ -40,11 +40,24 @@ import {
   Phone,
   FileCheck,
   ShieldCheck,
+  CheckCircle2,
   Eye,
   EyeOff,
+  Loader2,
 } from 'lucide-react';
 import { signupDoctor } from '@/services/authService';
-import { sendSignupOtp, verifySignupOtp, DOCTOR_STATUS_STEPS, statusLabel } from '@/services/doctorVerificationService';
+import {
+  DoctorRegistrationVerificationResult,
+  VeterinaryCouncilPublic,
+  fetchPublicVeterinaryCouncils,
+  sendSignupOtp,
+  verifySignupMsvcRegistration,
+  verifySignupOtp,
+  DOCTOR_STATUS_STEPS,
+  statusLabel,
+} from '@/services/doctorVerificationService';
+import { RegistrationVerificationPanel } from '@/components/doctor/RegistrationVerificationPanel';
+import { canResolveNameMismatch, shouldResetSignupVerification } from '@/utils/msvcRegistration';
 import { openMsg91OtpWidget } from '@/services/msg91Widget';
 import { uploadSignupDocuments } from '@/services/fileUploadService';
 import ErrorDialog from '@/components/ui/error-dialog';
@@ -100,7 +113,22 @@ const DoctorSignupForm = () => {
   const [phoneVerified, setPhoneVerified] = useState(false);
 
   const [specialization, setSpecialization] = useState('');
+  const [councils, setCouncils] = useState<VeterinaryCouncilPublic[]>([]);
+  const [councilCode, setCouncilCode] = useState('MH_MSVC');
   const [registrationNumber, setRegistrationNumber] = useState('');
+  const [msvcChecking, setMsvcChecking] = useState(false);
+  const [msvcCheckedNumber, setMsvcCheckedNumber] = useState<string | null>(null);
+  const [msvcResult, setMsvcResult] = useState<DoctorRegistrationVerificationResult | null>(null);
+  const [msvcError, setMsvcError] = useState<string | null>(null);
+  const [confirmOfficialName, setConfirmOfficialName] = useState(false);
+
+  useEffect(() => {
+    void fetchPublicVeterinaryCouncils()
+      .then((list) => {
+        if (list.length > 0) setCouncils(list);
+      })
+      .catch(() => {});
+  }, []);
   const [yearsOfExperience, setYearsOfExperience] = useState('');
   const [bio, setBio] = useState('');
   const [invitedClinicName, setInvitedClinicName] = useState('');
@@ -275,6 +303,43 @@ const DoctorSignupForm = () => {
     }
   };
 
+  const handleVerifyRegistration = async () => {
+    const trimmed = registrationNumber.trim();
+    if (!trimmed) {
+      toast.error('Enter your veterinary registration number first');
+      return;
+    }
+    if (!firstName.trim() || !lastName.trim()) {
+      toast.error('Enter your first and last name in Step 1 first');
+      return;
+    }
+    setMsvcChecking(true);
+    setMsvcError(null);
+    setConfirmOfficialName(false);
+    try {
+      const selectedCouncil = councils.find((c) => c.councilCode === councilCode);
+      const result = await verifySignupMsvcRegistration({
+        councilCode: councilCode || undefined,
+        stateUtCode: selectedCouncil?.stateUtCode,
+        registrationNumber: trimmed,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+      });
+      setMsvcCheckedNumber(trimmed);
+      setMsvcResult(result);
+    } catch (err: unknown) {
+      setMsvcResult(null);
+      setMsvcCheckedNumber(null);
+      setMsvcError(
+        err instanceof Error
+          ? err.message
+          : 'Could not reach registration verification service. You can retry or continue signup for manual review.'
+      );
+    } finally {
+      setMsvcChecking(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailVerified || !phoneVerified) {
@@ -306,6 +371,7 @@ const DoctorSignupForm = () => {
         [governmentIdUrl] = await uploadSignupDocuments([governmentIdFile], email.trim());
       }
 
+      const selectedCouncil = councils.find((c) => c.councilCode === councilCode);
       await signupDoctor({
         firstName,
         lastName,
@@ -314,6 +380,8 @@ const DoctorSignupForm = () => {
         phoneNumber: digitsOnlyPhone(phone),
         registrationNumber: registrationNumber.trim(),
         licenseNumber: registrationNumber.trim(),
+        councilCode: councilCode || undefined,
+        stateUtCode: selectedCouncil?.stateUtCode,
         specialization,
         experience: yearsOfExperience ? Number(yearsOfExperience) : undefined,
         professionalSummary: bio.trim() || undefined,
@@ -321,6 +389,7 @@ const DoctorSignupForm = () => {
         registrationCertificateUrl,
         governmentIdUrl,
         inviteToken: inviteToken || undefined,
+        confirmRegisteredDisplayName: confirmOfficialName || undefined,
       });
 
       setShowSuccessDialog(true);
@@ -701,21 +770,135 @@ const DoctorSignupForm = () => {
                             </SelectContent>
                           </Select>
                         </div>
-                        <div className="space-y-2">
+                        <div className="space-y-2 sm:col-span-2">
+                          <Label htmlFor="vetCouncil">State / Veterinary Council</Label>
+                          <Select
+                            value={councilCode}
+                            onValueChange={(next) => {
+                              setCouncilCode(next);
+                              setMsvcResult(null);
+                              setMsvcCheckedNumber(null);
+                              setMsvcError(null);
+                              setConfirmOfficialName(false);
+                            }}
+                          >
+                            <SelectTrigger id="vetCouncil">
+                              <SelectValue placeholder="Select state / council" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {councils.length > 0 ? (
+                                councils.map((c) => (
+                                  <SelectItem key={c.councilCode} value={c.councilCode}>
+                                    {c.stateUtName} — {c.councilName}
+                                  </SelectItem>
+                                ))
+                              ) : (
+                                <SelectItem value="MH_MSVC">
+                                  Maharashtra — Maharashtra State Veterinary Council (MSVC)
+                                </SelectItem>
+                              )}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-2 sm:col-span-2">
                           <Label htmlFor="registrationNumber">Veterinary Registration Number *</Label>
-                          <div className="relative">
-                            <Award className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                            <Input
-                              id="registrationNumber"
-                              placeholder="Council / registration no."
-                              className="pl-10"
-                              value={registrationNumber}
-                              onChange={(e) => setRegistrationNumber(e.target.value)}
-                              required
-                            />
+                          <div className="flex gap-2">
+                            <div className="relative flex-1 min-w-0">
+                              {msvcResult?.status === 'MATCH' || msvcResult?.status === 'VERIFIED' ? (
+                                <CheckCircle2 className="absolute left-3 top-3 h-4 w-4 text-emerald-600" />
+                              ) : (
+                                <Award className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                              )}
+                              <Input
+                                id="registrationNumber"
+                                placeholder="Registration number (e.g. MSVC-123)"
+                                className="pl-10"
+                                value={registrationNumber}
+                                onChange={(e) => {
+                                  const next = e.target.value;
+                                  setRegistrationNumber(next);
+                                  if (shouldResetSignupVerification(msvcCheckedNumber, next)) {
+                                    setMsvcResult(null);
+                                    setMsvcCheckedNumber(null);
+                                    setMsvcError(null);
+                                    setConfirmOfficialName(false);
+                                  }
+                                }}
+                                required
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="shrink-0"
+                              disabled={msvcChecking || !registrationNumber.trim()}
+                              onClick={() => void handleVerifyRegistration()}
+                            >
+                              {msvcChecking ? (
+                                <>
+                                  <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                                  Checking…
+                                </>
+                              ) : (
+                                'Verify Registration'
+                              )}
+                            </Button>
                           </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            Non-integrated councils proceed normally through manual admin review.
+                          </p>
                         </div>
                       </div>
+
+                      {msvcError && (
+                        <RegistrationVerificationPanel
+                          status="SOURCE_UNAVAILABLE"
+                          message={msvcError}
+                        />
+                      )}
+
+                      {msvcResult && (
+                        <div className="space-y-2">
+                          <RegistrationVerificationPanel
+                            status={msvcResult.status}
+                            outcomeCode={msvcResult.outcomeCode}
+                            message={msvcResult.message}
+                            submittedName={msvcResult.submittedName}
+                            officialSourceName={msvcResult.officialSourceName}
+                            registeredDisplayName={
+                              confirmOfficialName ? msvcResult.officialSourceName : msvcResult.registeredDisplayName
+                            }
+                            autoVerifyEnabled={msvcResult.autoVerifyEnabled}
+                          />
+                          {canResolveNameMismatch(msvcResult.status, msvcResult.officialSourceName) && (
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={confirmOfficialName ? 'default' : 'outline'}
+                                onClick={() => setConfirmOfficialName(true)}
+                              >
+                                Confirm official name for doctor profile
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={!confirmOfficialName ? 'secondary' : 'outline'}
+                                onClick={() => setConfirmOfficialName(false)}
+                              >
+                                Request admin review instead
+                              </Button>
+                              {confirmOfficialName && (
+                                <p className="w-full text-[11px] text-muted-foreground">
+                                  Saves <span className="font-medium">{msvcResult.officialSourceName}</span> as
+                                  your doctor registered display name only. Your account name (
+                                  {firstName} {lastName}) remains unchanged.
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {inviteToken && invitedClinicName && (
                         <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm">

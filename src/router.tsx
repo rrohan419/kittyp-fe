@@ -15,6 +15,7 @@ import { AdminLayout } from '@/pages/admin/AdminLayout';
 import AdminHome from '@/pages/admin/AdminHome';
 import AdminSystemHealth from '@/pages/admin/AdminSystemHealth';
 import AdminDoctors from '@/pages/admin/AdminDoctors';
+import AdminRegistry from '@/pages/admin/AdminRegistry';
 import AdminOrganizations from '@/pages/admin/AdminOrganizations';
 import AdminSettings from '@/pages/admin/AdminSettings';
 import Cart from "@/pages/Cart";
@@ -560,6 +561,10 @@ export const router = createBrowserRouter(
             {
               path: "doctors",
               element: <PageTransition><AdminDoctors /></PageTransition>,
+            },
+            {
+              path: "registry",
+              element: <PageTransition><AdminRegistry /></PageTransition>,
             },
             {
               path: "clinics",

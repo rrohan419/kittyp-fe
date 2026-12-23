@@ -95,6 +95,8 @@ export interface SignupDoctorData extends Omit<SignupData, 'role'> {
   phoneNumber: string;
   licenseNumber?: string;
   registrationNumber: string;
+  councilCode?: string;
+  stateUtCode?: string;
   specialization?: string;
   experience?: number;
   professionalSummary?: string;
@@ -103,6 +105,7 @@ export interface SignupDoctorData extends Omit<SignupData, 'role'> {
   governmentIdUrl?: string;
   photoUrl?: string;
   inviteToken?: string;
+  confirmRegisteredDisplayName?: boolean;
 }
 
 export interface SignupClinicData extends Omit<SignupData, 'role'> {

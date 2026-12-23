@@ -24,8 +24,13 @@ import {
   DoctorVerificationModel,
   fetchMyDoctorProfile,
   reapplyDoctorProfile,
+  resolveMyMsvcNameMismatch,
   statusLabel,
+  verifyMyMsvcRegistration,
 } from '@/services/doctorVerificationService';
+import { RegistrationVerificationPanel } from '@/components/doctor/RegistrationVerificationPanel';
+import { canResolveNameMismatch } from '@/utils/msvcRegistration';
+import { toast } from 'sonner';
 import { useActiveClinic } from '@/hooks/useActiveClinic';
 import { CopyableId } from '@/components/ui/CopyableId';
 import { Button } from '@/components/ui/button';
@@ -94,6 +99,9 @@ export default function DoctorSettings() {
   const [registrationFile, setRegistrationFile] = useState<File | null>(null);
   const [governmentIdFile, setGovernmentIdFile] = useState<File | null>(null);
   const [resubmitting, setResubmitting] = useState(false);
+  const [msvcVerifying, setMsvcVerifying] = useState(false);
+  const [msvcResolving, setMsvcResolving] = useState(false);
+  const [msvcRegInput, setMsvcRegInput] = useState('');
   const [attended, setAttended] = useState<AttendedPatientModel[]>([]);
   const [attendedTotal, setAttendedTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -113,6 +121,7 @@ export default function DoctorSettings() {
       .then(([p, a]) => {
         setProfile(p);
         setRegistrationNumber(p?.registrationNumber ?? '');
+        setMsvcRegInput(p?.registrationNumber ?? '');
         setAttended(a.models ?? []);
         setAttendedTotal(a.totalElements ?? 0);
       })
@@ -121,6 +130,46 @@ export default function DoctorSettings() {
 
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'Doctor';
   const isVerified = profile?.status === 'VERIFIED' || profile?.status === 'PUBLISHED';
+
+  const verifyMsvcRegistration = async () => {
+    if (!profile) return;
+    setMsvcVerifying(true);
+    try {
+      const value = msvcRegInput.trim() || profile.registrationNumber || '';
+      if (!value) {
+        toast.error('Enter your Maharashtra (MSVC) registration number first');
+        return;
+      }
+      await verifyMyMsvcRegistration(isVerified ? undefined : value);
+      const refreshed = await fetchMyDoctorProfile();
+      setProfile(refreshed);
+      setMsvcRegInput(refreshed.registrationNumber ?? value);
+      setRegistrationNumber(refreshed.registrationNumber ?? value);
+      toast.success('MSVC registration check completed');
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to verify MSVC registration');
+    } finally {
+      setMsvcVerifying(false);
+    }
+  };
+
+  const resolveNameMismatch = async (action: 'CONFIRM_OFFICIAL_NAME' | 'REQUEST_ADMIN_REVIEW') => {
+    setMsvcResolving(true);
+    try {
+      await resolveMyMsvcNameMismatch({ action });
+      const refreshed = await fetchMyDoctorProfile();
+      setProfile(refreshed);
+      toast.success(
+        action === 'CONFIRM_OFFICIAL_NAME'
+          ? 'Official registered display name saved (account name unchanged)'
+          : 'Admin review requested for name mismatch'
+      );
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to update registration review status');
+    } finally {
+      setMsvcResolving(false);
+    }
+  };
 
   const reapplyForVerification = async () => {
     if (!profile) return;
@@ -378,6 +427,106 @@ export default function DoctorSettings() {
           </CardContent>
         </Card>
       )}
+
+      <Card className="border-0 shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg">Veterinary Registration Verification</CardTitle>
+          <CardDescription>
+            Checked against KittyP&apos;s central veterinary registry. Separate from overall doctor
+            approval and never changes your account name.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1 min-w-0">
+              {(profile?.registrationVerificationStatus === 'MATCH' ||
+                profile?.registrationVerificationStatus === 'VERIFIED') && (
+                <CheckCircle2 className="absolute left-3 top-3 h-4 w-4 text-emerald-600" />
+              )}
+              <Input
+                aria-label="Veterinary registration number"
+                placeholder="Registration number"
+                className={
+                  profile?.registrationVerificationStatus === 'MATCH' ||
+                  profile?.registrationVerificationStatus === 'VERIFIED'
+                    ? 'pl-10'
+                    : undefined
+                }
+                value={msvcRegInput}
+                disabled={isVerified || msvcVerifying}
+                onChange={(event) => setMsvcRegInput(event.target.value)}
+                maxLength={100}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="shrink-0"
+              disabled={msvcVerifying || (!msvcRegInput.trim() && !profile?.registrationNumber)}
+              onClick={() => void verifyMsvcRegistration()}
+            >
+              {msvcVerifying ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Checking…
+                </>
+              ) : (
+                'Re-check'
+              )}
+            </Button>
+          </div>
+          {isVerified && (
+            <p className="text-xs text-muted-foreground">
+              Your profile is already approved. Changing your registration number requires admin
+              assistance.
+            </p>
+          )}
+          <RegistrationVerificationPanel
+            status={profile?.registrationVerificationStatus}
+            outcomeCode={profile?.registrationVerificationOutcomeCode}
+            submittedName={profile?.registrationSubmittedNameSnapshot || fullName}
+            officialSourceName={profile?.registrationSourceName}
+            registeredDisplayName={profile?.registeredDisplayName}
+            autoVerifyEnabled={profile?.registrationAutoVerifyEnabled}
+          />
+          {canResolveNameMismatch(
+            profile?.registrationVerificationStatus,
+            profile?.registrationSourceName
+          ) && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={msvcResolving}
+                onClick={() => void resolveNameMismatch('CONFIRM_OFFICIAL_NAME')}
+              >
+                {msvcResolving ? 'Saving…' : 'Confirm official name'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={msvcResolving}
+                onClick={() => void resolveNameMismatch('REQUEST_ADMIN_REVIEW')}
+              >
+                Request admin review
+              </Button>
+              <p className="w-full text-xs text-muted-foreground">
+                Confirming saves <span className="font-medium">{profile?.registrationSourceName}</span>{' '}
+                only as your doctor registered display name. Your account name ({fullName}) stays
+                unchanged.
+              </p>
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {profile?.registrationCouncilName ? `Council: ${profile.registrationCouncilName}` : 'Council: Not assigned'}
+            {profile?.registrationFreshnessWarning ? ' · Registry data stale' : ''}
+            {profile?.registrationCheckedAt
+              ? ` · Last checked: ${formatWhen(profile.registrationCheckedAt) ?? profile.registrationCheckedAt}`
+              : ''}
+          </p>
+        </CardContent>
+      </Card>
 
       <Card className="border-0 shadow-sm">
         <CardHeader>

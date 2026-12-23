@@ -23,10 +23,13 @@ import {
 import { toast } from 'sonner';
 import { Building2, Check, ExternalLink, Loader2, Search, Stethoscope } from 'lucide-react';
 import {
+  AdminRegistrationDecision,
   ChecklistKey,
   DoctorStatus,
   DoctorVerificationModel,
   DOCTOR_STATUS_STEPS,
+  adminDecideDoctorRegistration,
+  adminRecheckDoctorRegistration,
   allApplicableChecksPassed,
   fetchAdminDoctors,
   isChecklistItemApplicable,
@@ -34,6 +37,7 @@ import {
   updateDoctorChecklist,
   updateDoctorStatus,
 } from '@/services/doctorVerificationService';
+import { RegistrationVerificationPanel } from '@/components/doctor/RegistrationVerificationPanel';
 import { specializationLabel } from '@/utils/specialization';
 import { matchesQuery } from '@/utils/search';
 
@@ -66,6 +70,12 @@ export default function AdminDoctors() {
   const [notes, setNotes] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [regChecking, setRegChecking] = useState(false);
+  const [regDecisionOpen, setRegDecisionOpen] = useState(false);
+  const [regDecision, setRegDecision] = useState<AdminRegistrationDecision>('APPROVE');
+  const [regDecisionReason, setRegDecisionReason] = useState('');
+  const [regEvidenceRef, setRegEvidenceRef] = useState('');
+  const [regDisplayNameInput, setRegDisplayNameInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -169,6 +179,54 @@ export default function AdminDoctors() {
       return;
     }
     void setStatus('REJECTED', reason);
+  };
+
+  const recheckMsvc = async () => {
+    if (!selected) return;
+    setRegChecking(true);
+    try {
+      await adminRecheckDoctorRegistration(selected.uuid);
+      toast.success('MSVC registration re-check completed');
+      await load();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to re-check MSVC registration');
+    } finally {
+      setRegChecking(false);
+    }
+  };
+
+  const submitRegDecision = async () => {
+    if (!selected) return;
+    const reason = regDecisionReason.trim();
+    const evidenceReference = regEvidenceRef.trim();
+    if (!reason) {
+      toast.error('Enter a reason for the registration decision');
+      return;
+    }
+    if (!evidenceReference) {
+      toast.error('Enter an evidence reference for the registration decision');
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await adminDecideDoctorRegistration(selected.uuid, {
+        decision: regDecision,
+        reason,
+        evidenceReference,
+        registeredDisplayName: regDisplayNameInput.trim() || undefined,
+      });
+      setSelected(updated);
+      setDoctors((prev) => prev.map((d) => (d.uuid === updated.uuid ? updated : d)));
+      setRegDecisionOpen(false);
+      setRegDecisionReason('');
+      setRegEvidenceRef('');
+      setRegDisplayNameInput('');
+      toast.success('Registration verification decision recorded');
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'Failed to record registration decision');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const applicableChecks = selected
@@ -322,6 +380,94 @@ export default function AdminDoctors() {
                   </div>
                 )}
 
+                <div className="rounded-lg border border-border p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-medium">
+                        Veterinary Registration Verification
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {selected.registrationCouncilName || 'Council not assigned'}
+                        {selected.registrationOfficialStatus
+                          ? ` · Official status: ${selected.registrationOfficialStatus}`
+                          : ''}
+                        {selected.registrationFreshnessWarning ? ' · Registry stale' : ''}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={regChecking || saving || !selected.registrationNumber}
+                        onClick={() => void recheckMsvc()}
+                      >
+                        {regChecking ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                            Checking…
+                          </>
+                        ) : (
+                          'Re-check'
+                        )}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={saving}
+                        onClick={() => {
+                          setRegDecision('APPROVE');
+                          setRegDecisionReason('');
+                          setRegEvidenceRef('');
+                          setRegDisplayNameInput(
+                            selected.registeredDisplayName ?? selected.registrationSourceName ?? ''
+                          );
+                          setRegDecisionOpen(true);
+                        }}
+                      >
+                        Record Decision
+                      </Button>
+                    </div>
+                  </div>
+
+                  <RegistrationVerificationPanel
+                    detailed
+                    status={selected.registrationVerificationStatus}
+                    outcomeCode={selected.registrationVerificationOutcomeCode}
+                    submittedName={
+                      selected.registrationSubmittedNameSnapshot ||
+                      `${selected.firstName ?? ''} ${selected.lastName ?? ''}`.trim()
+                    }
+                    officialSourceName={selected.registrationSourceName}
+                    registeredDisplayName={selected.registeredDisplayName}
+                    autoVerifyEnabled={selected.registrationAutoVerifyEnabled}
+                  />
+
+                  <div className="text-xs text-muted-foreground space-y-1">
+                    <p>
+                      Normalized reg no.:{' '}
+                      <span className="font-mono text-foreground">
+                        {selected.registrationNumberNormalized || '—'}
+                      </span>
+                    </p>
+                    {selected.registrationDecidedAt && (
+                      <p>
+                        Last decision by{' '}
+                        <span className="text-foreground">
+                          {selected.registrationDecidedByEmail ||
+                            `User #${selected.registrationDecidedByUserId ?? '—'}`}
+                        </span>{' '}
+                        on {selected.registrationDecidedAt}
+                        {selected.registrationEvidenceReference
+                          ? ` · Ref: ${selected.registrationEvidenceReference}`
+                          : ''}
+                        {selected.registrationDecisionReason
+                          ? ` · Reason: ${selected.registrationDecisionReason}`
+                          : ''}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
                 <div className="space-y-3">
                   <p className="text-sm font-medium">Admin Verification Checklist</p>
                   <p className="text-xs text-muted-foreground">
@@ -433,6 +579,81 @@ export default function AdminDoctors() {
             </Button>
             <Button variant="destructive" onClick={rejectSelectedDoctor} disabled={saving}>
               {saving ? 'Rejecting…' : 'Reject doctor'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={regDecisionOpen} onOpenChange={setRegDecisionOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Record Registration Decision — Dr. {selected?.firstName} {selected?.lastName}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="reg-decision-select">Decision</Label>
+              <Select
+                value={regDecision}
+                onValueChange={(v) => setRegDecision(v as AdminRegistrationDecision)}
+              >
+                <SelectTrigger id="reg-decision-select">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="APPROVE">Approve registration (VERIFIED)</SelectItem>
+                  <SelectItem value="REQUIRE_REVIEW">Keep under admin review</SelectItem>
+                  <SelectItem value="REJECT">Reject registration</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="reg-evidence-ref">Evidence reference *</Label>
+              <Input
+                id="reg-evidence-ref"
+                value={regEvidenceRef}
+                onChange={(e) => setRegEvidenceRef(e.target.value)}
+                maxLength={500}
+                placeholder="e.g., MSVC record #10957 / uploaded certificate verified"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="reg-decision-reason">Decision reason *</Label>
+              <Textarea
+                id="reg-decision-reason"
+                rows={3}
+                value={regDecisionReason}
+                onChange={(e) => setRegDecisionReason(e.target.value)}
+                maxLength={2000}
+                placeholder="Record the verification rationale…"
+              />
+            </div>
+            {regDecision === 'APPROVE' && (
+              <div className="space-y-1.5">
+                <Label htmlFor="reg-display-name">
+                  Doctor registered display name (optional — does not change account name)
+                </Label>
+                <Input
+                  id="reg-display-name"
+                  value={regDisplayNameInput}
+                  onChange={(e) => setRegDisplayNameInput(e.target.value)}
+                  maxLength={255}
+                  placeholder="Official registered name on MSVC"
+                />
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">
+              This records only the registration verification decision. Doctor approval status and
+              the verification checklist remain unchanged.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRegDecisionOpen(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={() => void submitRegDecision()} disabled={saving}>
+              {saving ? 'Saving…' : 'Save Decision'}
             </Button>
           </DialogFooter>
         </DialogContent>
