@@ -207,12 +207,16 @@ export const logoutRequest = async (fcmToken?: string | null): Promise<void> => 
 };
 
 export const sendPasswordResetCode = async (email: string): Promise<boolean> => {
-  const loginResponse = await axiosInstance.get<WrappedPasswordResetResponse>('/auth/send-code?email=' + email);
+  const loginResponse = await axiosInstance.get<WrappedPasswordResetResponse>(
+    `/auth/send-code?email=${encodeURIComponent(email)}`
+  );
   return loginResponse.data.data;
 };
 
 export const verifyPasswordResetCode = async (code: string, email: string): Promise<boolean> => {
-  const loginResponse = await axiosInstance.get<WrappedPasswordResetResponse>('/auth/verify-code?code=' + code + '&email=' + email);
+  const loginResponse = await axiosInstance.get<WrappedPasswordResetResponse>(
+    `/auth/verify-code?code=${encodeURIComponent(code)}&email=${encodeURIComponent(email)}`
+  );
   return loginResponse.data.data;
 };
 
