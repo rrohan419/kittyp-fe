@@ -142,8 +142,12 @@ try {
 }
 
 // PWA Caching Strategies
+// Cache same-origin static images only (never signed S3 URLs or private clinical photos).
 registerRoute(
-  ({ request }) => request.destination === 'image',
+  ({ request, url }) =>
+    request.destination === 'image' &&
+    url.origin === self.location.origin &&
+    !url.search,
   new CacheFirst({
     cacheName: 'images',
     plugins: [
@@ -168,12 +172,19 @@ registerRoute(
   })
 );
 
+const API_ORIGINS = new Set([
+  'https://api.kittyp.in',
+  'https://kittyp-be-production.up.railway.app',
+]);
+
 registerRoute(
   ({ url, request }) => {
-    if (url.origin !== 'https://api.kittyp.in') return false;
-    // Never cache authenticated API responses — would leak across accounts.
+    if (!API_ORIGINS.has(url.origin)) return false;
+    if (request.method !== 'GET') return false;
+    // Never cache authenticated or cookie-bearing API responses — only public endpoints.
     if (request.headers.get('Authorization')) return false;
-    return true;
+    if (request.credentials === 'include') return false;
+    return url.pathname.startsWith('/api/v1/public/');
   },
   new NetworkFirst({
     cacheName: 'api-cache',
