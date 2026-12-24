@@ -7,7 +7,7 @@ import {
   Stethoscope,
   Users,
 } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import EditProfileForm from '@/components/ui/EditProfileForm';
 import { CopyableId } from '@/components/ui/CopyableId';
@@ -30,16 +30,16 @@ export default function AdminSettings() {
   const links = LINKS.filter((item) => !item.ecommerce || isEcommerceEnabled());
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6">
-      <div>
+    <div className="p-5 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6">
+      <div className="space-y-1">
         <h1 className="text-2xl lg:text-3xl font-bold text-foreground">Settings</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
+        <p className="text-muted-foreground text-sm">
           Account details and shortcuts for platform admin work.
         </p>
       </div>
 
       <Card className="border-0 shadow-sm">
-        <CardHeader>
+        <CardHeader className="p-5 sm:p-6 pb-3 sm:pb-3">
           <CardTitle className="text-lg flex flex-wrap items-center gap-2">
             {name}
             <Badge className="bg-primary/10 text-primary border-0 gap-1 font-normal">
@@ -47,9 +47,8 @@ export default function AdminSettings() {
               {roles.map((r) => getRoleLabel(r)).join(' · ') || 'Admin'}
             </Badge>
           </CardTitle>
-          <CardDescription>Signed-in email and public account ID.</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4 text-sm">
+        <CardContent className="p-5 sm:p-6 pt-0 sm:pt-0 space-y-3 text-sm">
           <p>
             <span className="text-muted-foreground">Email:</span> {user?.email || '—'}
           </p>
@@ -61,20 +60,16 @@ export default function AdminSettings() {
       </Card>
 
       <Card className="border-0 shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-lg">Profile</CardTitle>
-          <CardDescription>Name, phone, and email. Email or phone changes need OTP.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <EditProfileForm initiallyEditing={false} />
+        <CardContent className="p-5 sm:p-6">
+          <EditProfileForm initiallyEditing={false} heading="Profile" />
         </CardContent>
       </Card>
 
       <Card className="border-0 shadow-sm">
-        <CardHeader>
+        <CardHeader className="p-5 sm:p-6 pb-3 sm:pb-3">
           <CardTitle className="text-lg">Admin tools</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-2">
+        <CardContent className="p-5 sm:p-6 pt-0 sm:pt-0 grid gap-3">
           {links.map((item) => {
             const Icon = item.icon;
             return (

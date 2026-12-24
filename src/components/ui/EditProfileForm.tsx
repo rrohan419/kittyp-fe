@@ -84,9 +84,11 @@ const countryCodeOptions = [
 const EditProfileForm = ({
   onSuccess,
   initiallyEditing = true,
+  heading = 'Account Settings',
 }: {
   onSuccess?: () => void;
   initiallyEditing?: boolean;
+  heading?: string;
 }) => {
   const dispatch = useAppDispatch();
   const user = useAppSelector((state) => state.authReducer.user);
@@ -393,34 +395,34 @@ const EditProfileForm = ({
 
   if (!editing) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-2xl font-bold">Account Settings</h2>
+          <h2 className="text-2xl font-bold">{heading}</h2>
           <Button variant="outline" onClick={() => setEditing(true)} className="gap-2">
             <Pencil className="h-4 w-4" />
             Edit
           </Button>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
           <div>
-            <p className="text-sm text-muted-foreground mb-1">Full Name</p>
+            <p className="text-sm text-muted-foreground mb-0.5">Full Name</p>
             <p className="font-medium">
               {user.firstName} {user.lastName}
             </p>
           </div>
           <div>
-            <p className="text-sm text-muted-foreground mb-1">Age</p>
+            <p className="text-sm text-muted-foreground mb-0.5">Age</p>
             <p className="font-medium">{user.age != null ? user.age : 'Not provided'}</p>
           </div>
           <div>
-            <p className="text-sm text-muted-foreground mb-1">Email</p>
+            <p className="text-sm text-muted-foreground mb-0.5">Email</p>
             <p className="font-medium flex items-center gap-2">
               {user.email}
               <CheckCircle2 className="h-4 w-4 text-green-600" aria-label="Verified" />
             </p>
           </div>
           <div>
-            <p className="text-sm text-muted-foreground mb-1">Phone</p>
+            <p className="text-sm text-muted-foreground mb-0.5">Phone</p>
             <p className="font-medium flex items-center gap-2">
               {user.phoneNumber
                 ? `${user.phoneCountryCode || '+91'} ${user.phoneNumber}`
@@ -431,7 +433,7 @@ const EditProfileForm = ({
             </p>
           </div>
           <div>
-            <p className="text-sm text-muted-foreground mb-1">WhatsApp</p>
+            <p className="text-sm text-muted-foreground mb-0.5">WhatsApp</p>
             <p className="font-medium flex items-center gap-2">
               {user.whatsappNumber
                 ? `${user.whatsappCountryCode || '+91'} ${user.whatsappNumber}`
